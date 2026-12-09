@@ -239,7 +239,10 @@ async def _deal_pages(feed_params: dict, pages) -> list[dict]:
 
 
 async def all_deals(feed_params: dict) -> tuple[list[dict], Optional[int]]:
-    """Every current price drop and Geizhals' total, from a fresh cache if any."""
+    """Every current price drop and how many the pages served, from a fresh
+    cache if any. Geizhals' own ``total`` is not used: it also counts drops
+    each page filters out after paging (``items_on_page`` says how many are
+    left, e.g. 246 of 300), which no page serves."""
     key = json.dumps(feed_params, sort_keys=True)
     cached = _deals_cache.get(key)
     if cached and time.monotonic() - cached[0] < DEALS_CACHE_SECONDS:
@@ -254,8 +257,10 @@ async def all_deals(feed_params: dict) -> tuple[list[dict], Optional[int]]:
             if isinstance(d, dict) and d.get("id") not in seen:
                 seen.add(d.get("id"))
                 deals.append(d)
-    _deals_cache[key] = (time.monotonic(), deals, pages[0].get("total"))
-    return deals, pages[0].get("total")
+    served = sum(int(page.get("items_on_page") or len(page.get("deals") or []))
+                 for page in pages[:last])
+    _deals_cache[key] = (time.monotonic(), deals, served)
+    return deals, served
 
 
 # ---------------------------------------------------------------------------

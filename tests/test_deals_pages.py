@@ -82,3 +82,14 @@ async def test_paging_on_reuses_the_feed_until_it_goes_stale(api, call, monkeypa
     monkeypatch.setattr(geizhals.api, "DEALS_CACHE_SECONDS", 0)
     await call("get_deals")
     assert len(api.sent("bestprice_development")) == 3 * geizhals.api.DEALS_USUAL_PAGES
+
+
+async def test_available_counts_what_the_pages_serve_not_geizhals_total(api, call):
+    # Geizhals' total also counts drops each page filters out after paging
+    pages = [[deal(1, percent=-20.0, best=80.0, old=100.0), deal(2, percent=-10.0, best=90.0, old=100.0)],
+             [deal(3, percent=-30.0, best=70.0, old=100.0)]]
+    api.on("bestprice_development", lambda payload: {"response": {
+        "total": 6, "pager": {"last_page": 2}, "items_on_page": len(pages[min(payload["params"]["pg"], 2) - 1]),
+        "deals": pages[min(payload["params"]["pg"], 2) - 1]}})
+    result = await call("get_deals")
+    assert result["total_available"] == result["scanned"] == 3

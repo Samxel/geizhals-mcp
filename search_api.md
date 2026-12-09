@@ -114,6 +114,10 @@ just an e-mail address:
   Each page takes ~3s, and the biggest drops are as likely to be on the last
   page as on the first. `boundary_filters` reports the drop range (up to 90%),
   but none of the `drop_percent` param spellings tried filtered anything.
+- `bestprice_development`'s `total` is above what its pages serve: each page
+  drops some deals after paging (`items_on_page` gives the real count, between
+  246 and 299 of 300 seen), whatever `limit` is. Those deals are on no page, so
+  a full read comes out 2-5% short of `total`; `get_deals` counts the pages.
 - `query_product_ratings` always answers with a `geizhals.de` `ratings_url`,
   whatever `loc` says.
 - `facet_aggregates.price_range.min` is the filter widget's floor and is
