@@ -118,6 +118,15 @@ just an e-mail address:
   drops some deals after paging (`items_on_page` gives the real count, between
   246 and 299 of 300 seen), whatever `limit` is. Those deals are on no page, so
   a full read comes out 2-5% short of `total`; `get_deals` counts the pages.
+- `categorylist`'s `total` is the size of the category, whatever the price
+  bounds or filters; `count` is what matches them and has an offer. `offset`
+  pages up to `count`, beyond it the answer is a 400.
+- `query_product`'s `test_reviews[]` has `title`, `abstract`, `url`, `ctime` and,
+  when the test gives a score, a 0-100 `metascore`;
+  `average_test_reviews_metascore` is their average. Titles carry HTML
+  entities, abstracts soft hyphens.
+- `query_product_ratings`' `sort` takes `latest`; a dozen other spellings tried
+  gave a 400, and so did any `pagesize` outside the usual set.
 - `query_product_ratings` always answers with a `geizhals.de` `ratings_url`,
   whatever `loc` says.
 - `facet_aggregates.price_range.min` is the filter widget's floor and is
@@ -157,6 +166,19 @@ Each endpoint takes its own set, and they fail differently:
 |---|---|---|
 | `search_product` | `""`/`t` relevance, `p` price up, `-p` price down | silently ignored (relevance) |
 | `categorylist` | `t` relevance, `p` / `-p` price, `n` newest listings, `bew` best rated, `-bew` the reverse | 400, except `r`, which sorts by price like `p` |
+
+## Spec filters
+
+`categorylist` returns the category's spec filters in `filters[]`: `id`,
+`title`, `type` (`enum`, `range_from`, `range_to`, `substring`), `visible` for
+the ones shown up front, and `values[]` with `id`, `name` and `count`.
+
+- `xf` takes value ids joined with `~`, exactly as listed
+  (`12_32768~525_ASUS`). Values of one filter are ORed, different filters ANDed.
+- An unknown id is ignored without an error, so the answer is unfiltered.
+- Titles and values are German whatever `lang` says.
+- Notebooks have 168 filters with about 2100 values, ~150 kB of JSON.
+- `new_filters: 1` answers with the same filters in another shape.
 
 ## Offers
 

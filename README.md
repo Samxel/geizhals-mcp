@@ -34,7 +34,7 @@ important fields to the AI.
   Pull the **full price history** and the **current price drops** (Schnäppchen), filtered by category and by how many shops carry them, and set a **Geizhals e-mail price alarm** right from the chat, so a model can answer "is this cheap right now or should I wait".
 
 - **From keyword to category**  
-  Search by free text or browse the **complete Geizhals category tree** (2200+ categories shipped with the server) to drill into exactly the right segment, then compare a shortlist side by side.
+  Search by free text or browse the **complete Geizhals category tree** (2200+ categories shipped with the server) to drill into exactly the right segment, narrow it with **Geizhals' own spec filters** ("at least 32 GB RAM"), then compare a shortlist side by side.
 
 - **Price a used listing**  
   `match_geizhals` finds the Geizhals product behind a second-hand ad (with a confidence score), and `get_model_price_range` shows what that model costs new across all its variants. Together they answer "is this used offer a good deal?".
@@ -164,7 +164,7 @@ shop's offer; the server instructions ask the AI to link whatever it names.
 <details>
 <summary><code>search_geizhals(query, ...)</code>: search products by keyword, with live prices</summary>
 
-Search products by keyword, with filters for category and manufacturer, sorting
+Search products by keyword or EAN, with filters for category and manufacturer, sorting
 and paging (`rows` 5 by default, up to 50). Every hit carries its current
 `best_price`, `avg_price`, `offer_count`, `currency`, cheapest `shop`,
 `rating_*`, `category_code` and an `available` flag, so a plain
@@ -182,14 +182,19 @@ has no price, so unavailable products leave both `results` and `total`.
 </details>
 
 <details>
-<summary><code>get_product(product_id, n_offers=5)</code>: get one product in full, with its cheapest shops</summary>
+<summary><code>get_product(product_id, n_offers=5, offer_sort="price", tests=0)</code>: get one product in full, with its cheapest shops</summary>
 
 Full detail of one product: current best price and offer count, name, category,
-rating, images, GTIN, `url`, all-time price range and test-review count.
+rating, images, GTIN, `url`, all-time price range, test-review count and their
+average `test_score` out of 100.
 `offers` lists the cheapest shops with price, cheapest shipping, total, the
 shop's own stock text, its rating and a `url` straight to the shop's offer. A
 product with no live offers gets its
 `last_known_price` / `last_known_date` filled in. Clothing lists its `sizes`.
+
+`offer_sort="total"` ranks the offers with shipping instead of by price alone,
+and `tests` (up to 10) adds that many magazine tests with score, abstract and
+link.
 
 </details>
 
@@ -204,9 +209,13 @@ per day or per week instead, and `include_series=False` leaves the series out.
 </details>
 
 <details>
-<summary><code>get_product_ratings(product_id)</code>: get a product's user ratings</summary>
+<summary><code>get_product_ratings(product_id, reviews=0)</code>: get a product's user ratings</summary>
 
-Average rating, totals, per-star counts and the reviews link.
+Average rating, totals, per-star counts and the reviews link. Review texts are
+long, so they are only sent on request: `reviews` (up to 20) adds the newest
+ones, shortened, and `max_stars=3` keeps to the critical ones. The instructions
+tell the AI to fetch them when you ask about quality or drawbacks, and
+otherwise to offer them at the end.
 
 </details>
 
@@ -218,7 +227,22 @@ List the products in a category by its code, with price bounds, paging (`rows`
 up or down), `"n"` (newest listings) or `"bew"` (best rated). Hits use the same
 field names as `search_geizhals`. The category is named once at the top of the
 result rather than in every hit, and the `price_range` returned alongside is
-the category's real one (the search facet's is not).
+the category's real one (the search facet's is not). `filters` takes value ids
+from `get_category_filters`: values of the same filter are alternatives,
+different filters must all apply. An unknown id is an error, because Geizhals
+itself would silently ignore it.
+
+</details>
+
+<details>
+<summary><code>get_category_filters(category, query)</code>: look up a category's spec filters</summary>
+
+Finds the spec filters `browse_category` takes, e.g. "RAM ab 32GB" for
+notebooks or "Fassungsvermögen ab" for washing machines. A category can have
+over a hundred filters with thousands of values, so without a `query` only
+their names come back, and with one only what matches it, each value as
+`[id, name, product count]`. The names are German because that is all Geizhals
+has ("ab" is at least, "bis" at most).
 
 </details>
 

@@ -34,7 +34,7 @@ Preisverlauf, Bewertungen und Kategorien. Er nutzt die API der Geizhals-App
   Den **kompletten Preisverlauf** und die **aktuellen Preissenkungen** (Schnäppchen) abrufen, gefiltert nach Kategorie und danach, wie viele Shops sie führen, und direkt aus dem Chat einen **Geizhals-Preisalarm per E-Mail** setzen. So beantwortet ein Modell „ist das gerade günstig oder soll ich warten“.
 
 - **Vom Suchbegriff zur Kategorie**  
-  Per Freitext suchen oder den **kompletten Geizhals-Kategoriebaum** (über 2200 Kategorien, direkt im Server enthalten) durchgehen, um genau das richtige Segment zu treffen, und dann eine Auswahl nebeneinander vergleichen.
+  Per Freitext suchen oder den **kompletten Geizhals-Kategoriebaum** (über 2200 Kategorien, direkt im Server enthalten) durchgehen, um genau das richtige Segment zu treffen, es mit den **Eigenschaftsfiltern von Geizhals** eingrenzen („mindestens 32 GB RAM“) und dann eine Auswahl nebeneinander vergleichen.
 
 - **Gebrauchtangebote einschätzen**  
   `match_geizhals` findet das Geizhals-Produkt hinter einer Gebrauchtanzeige (mit einem Wert dafür, wie sicher der Treffer ist), und `get_model_price_range` zeigt, was dieses Modell neu über alle Varianten kostet. Zusammen beantworten sie „ist dieses Gebrauchtangebot ein guter Deal?“.
@@ -167,7 +167,7 @@ Server-Anweisungen bitten die KI, alles zu verlinken, was sie nennt.
 <details>
 <summary><code>search_geizhals(query, ...)</code>: Produkte per Suchbegriff finden, mit aktuellen Preisen</summary>
 
-Produkte per Suchbegriff finden, mit Filtern für Kategorie und Hersteller,
+Produkte per Suchbegriff oder EAN finden, mit Filtern für Kategorie und Hersteller,
 Sortierung und Blättern (`rows` standardmäßig 5, höchstens 50). Jeder Treffer
 bringt seinen aktuellen `best_price`, `avg_price`, `offer_count`, `currency`,
 den günstigsten `shop`, `rating_*`, `category_code` und ein `available`-Flag
@@ -187,14 +187,19 @@ verfügbare Produkte aus `results` und aus `total` heraus.
 </details>
 
 <details>
-<summary><code>get_product(product_id, n_offers=5)</code>: ein Produkt mit allen Details und den günstigsten Shops</summary>
+<summary><code>get_product(product_id, n_offers=5, offer_sort="price", tests=0)</code>: ein Produkt mit allen Details und den günstigsten Shops</summary>
 
 Alle Details zu einem Produkt: aktueller Bestpreis und Zahl der Angebote, Name,
 Kategorie, Bewertung, Bilder, GTIN, `url`, bisherige Preisspanne und
-Zahl der Testberichte. `offers` listet die günstigsten Shops mit
+Zahl der Testberichte samt Durchschnittsnote `test_score` (0 bis 100).
+`offers` listet die günstigsten Shops mit
 Preis, günstigstem Versand, Gesamtpreis, dem Lagertext des Shops, seiner
 Bewertung und einer `url` direkt zum Angebot des Shops. Bei einem Produkt ohne aktuelle Angebote werden `last_known_price` /
 `last_known_date` ergänzt. Bei Kleidung stehen die `sizes` dabei.
+
+`offer_sort="total"` reiht die Angebote inklusive Versand statt nur nach Preis,
+und `tests` (höchstens 10) liefert so viele Testberichte mit Note,
+Kurzbeschreibung und Link mit.
 
 </details>
 
@@ -211,10 +216,13 @@ pro Woche, und `include_series=False` lässt die Reihe weg.
 </details>
 
 <details>
-<summary><code>get_product_ratings(product_id)</code>: die Nutzerbewertungen eines Produkts</summary>
+<summary><code>get_product_ratings(product_id, reviews=0)</code>: die Nutzerbewertungen eines Produkts</summary>
 
 Durchschnittsbewertung, Gesamtzahl, Anzahl pro Stern und der Link zu den
-Bewertungen.
+Bewertungen. Bewertungstexte sind lang und kommen deshalb nur auf Anfrage:
+`reviews` (höchstens 20) liefert die neuesten gekürzt mit, `max_stars=3` nur
+die kritischen. Die Anweisungen sagen der KI, sie abzurufen, wenn du nach
+Qualität oder Schwächen fragst, und sie sonst am Ende anzubieten.
 
 </details>
 
@@ -227,7 +235,22 @@ Blättern (`rows` standardmäßig 10, höchstens 50) und Sortierung: `"t"`
 Einträge) oder `"bew"` (beste Bewertung). Die Treffer haben dieselben Felder
 wie bei `search_geizhals`. Die Kategorie wird einmal oben im Ergebnis genannt
 statt in jedem Treffer, und die mitgelieferte `price_range` ist die echte der
-Kategorie (die der Suchfacette ist es nicht).
+Kategorie (die der Suchfacette ist es nicht). `filters` nimmt Wert-IDs aus
+`get_category_filters`: Werte desselben Filters sind Alternativen,
+verschiedene Filter müssen alle zutreffen. Eine unbekannte ID ist ein Fehler,
+weil Geizhals selbst sie stillschweigend ignorieren würde.
+
+</details>
+
+<details>
+<summary><code>get_category_filters(category, query)</code>: die Eigenschaftsfilter einer Kategorie nachschlagen</summary>
+
+Findet die Eigenschaftsfilter für `browse_category`, etwa „RAM ab 32GB“ bei
+Notebooks oder „Fassungsvermögen ab“ bei Waschmaschinen. Eine Kategorie kann
+über hundert Filter mit Tausenden Werten haben. Ohne `query` kommen deshalb nur
+ihre Namen zurück, mit `query` nur, was dazu passt, jeder Wert als
+`[id, name, Produktanzahl]`. Die Namen sind auf Deutsch, weil Geizhals sie nur
+so liefert.
 
 </details>
 
