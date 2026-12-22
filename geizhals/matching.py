@@ -5,12 +5,21 @@ import re
 from typing import Optional
 
 from geizhals import api, summaries
-from geizhals.categories import fold
+from geizhals.categories import CATEGORY_PATH, fold
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
-# Ad titles fuse the series and the model number ("RTX5070", "GTX1080"); Geizhals
+# Ad titles fuse the series and the model number ("RTX5070", "GTX1080Ti"); Geizhals
 # always spaces them. Split those so the two sides are comparable.
-_FUSED_RE = re.compile(r"^([a-z]{2,4})(\d{3,5})$")
+_FUSED_RE = re.compile(r"^([a-z]{2,4})(\d{3,5})([a-z]{0,3})$")
+# What tells two generations apart: "5070", but also "M2" and "S24".
+_MODEL_NUMBER_RE = re.compile(r"^[a-z]?\d+$")
+# Numbers that are not part of a model's name: battery health ("Akku 91%"),
+# how many extras come along ("2 Controller") and decimals ("6.1 Zoll").
+_ASIDE_RE = re.compile(
+    r"\b(?:(?:akku|batterie)\w*\W+(?:(?:bei|noch|auf|zustand|kapazitat|gesundheit)\W+)?)?\d{1,3}\s*%"
+    r"(?:\s*(?:akku|batterie)\w*)?"
+    r"|\b\d\s*x?\s*(?=controller|spiel|game|stuck|stk|kabel|hulle|akku|jahr|monat)"
+    r"|\b\d{1,2}[.,]\d{1,2}(?![a-z0-9])")
 
 # Words a marketplace ad title carries but a Geizhals product name never does.
 # Dropping them is what makes the token overlap between the two comparable.
@@ -30,6 +39,11 @@ _AD_NOISE = {
 # near miss -- "4070" vs "4070 Ti" vs "4070 Super".
 _VARIANT_TOKENS = {"ti", "super", "xt", "xtx", "pro", "max", "plus", "ultra", "mini", "le"}
 
+# Geizhals names some products' colours in English and some in German.
+_COLOURS = {"schwarz": "black", "wei": "white", "weiss": "white", "blau": "blue", "rot": "red",
+            "grun": "green", "grau": "gray", "grey": "gray", "silber": "silver", "gelb": "yellow",
+            "rosa": "pink", "lila": "purple", "violett": "purple"}
+
 # An uncategorised hit is one shop's marketplace feed, not a Geizhals product
 # page: mostly prebuilt PCs and bundles whose long names spell out the very card
 # or phone being matched, so they cover every query word and would otherwise
@@ -46,20 +60,48 @@ def title_tokens(text: str) -> list[str]:
     """Comparable tokens of a product name or ad title: folded, de-noised, with
     fused series+number tokens split apart."""
     out = []
-    for token in _TOKEN_RE.findall(fold(text or "")):
-        if len(token) < 2 or token in _AD_NOISE:
+    previous = ""
+    for token in _TOKEN_RE.findall(_ASIDE_RE.sub(" ", fold(text or ""))):
+        before, previous = previous, token
+        if token in _AD_NOISE or (len(token) < 2 and not _is_model_suffix(token, before)):
             continue
         fused = _FUSED_RE.match(token)
-        out.extend(fused.groups() if fused else [token])
+        out.extend([part for part in fused.groups() if len(part) > 1] if fused else [token])
     return out
 
 
-def match_score(query: set, name: str) -> float:
+def _is_model_suffix(token: str, before: str) -> bool:
+    """Whether a single character is the model itself: "iPhone 8", "Switch 2",
+    "Xbox Series X"."""
+    if token.isdigit():
+        return len(before) > 1 and before.isalpha() and before not in _AD_NOISE
+    return token in ("x", "s") and before == "series"
+
+
+def _explained(token: str, category: Optional[str]) -> bool:
+    """Whether an ad word only names the product type, which Geizhals puts in the
+    category path rather than the name ("Kopfhörer", "Waschmaschine")."""
+    if len(token) < 5:
+        return False
+    for lang in ("de", "en"):
+        top, *labels = CATEGORY_PATH[lang].get(category or "") or [""]
+        # the middle level of Games is the console ("Nintendo Switch 2"), and a
+        # game for it must not pass as the console
+        for label in labels[1:] if top == "Games" else labels:
+            if any(word.startswith(token) for word in _TOKEN_RE.findall(fold(label))):
+                return True
+    return False
+
+
+def match_score(query: set, name: str, category: Optional[str] = None) -> float:
     """Heuristic 0-1 confidence that `name` is the same product as the query
     tokens: how much of the query the name covers, discounted when the name
     carries extra words, and heavily discounted on a model-number or
-    variant-marker mismatch."""
-    candidate = set(title_tokens(name))
+    variant-marker mismatch. Words that `category` accounts for are not held
+    against the name."""
+    query = {_COLOURS.get(t, t) for t in query}
+    candidate = {_COLOURS.get(t, t) for t in title_tokens(name)}
+    query = {t for t in query if t in candidate or not _explained(t, category)}
     if not query or not candidate:
         return 0.0
     covered = query & candidate
@@ -67,7 +109,7 @@ def match_score(query: set, name: str) -> float:
         return 0.0
     # Geizhals appends the specs after the first comma ("..., 12GB GDDR7, HDMI");
     # score how specific the match is against the name proper, not that tail.
-    head = set(title_tokens((name or "").split(",")[0])) or candidate
+    head = {_COLOURS.get(t, t) for t in title_tokens((name or "").split(",")[0])} or candidate
     matched_head = len(query & head)
     # A word the query does not account for is weak evidence against a match --
     # product names are simply longer than ad titles. Half-weight it, so a short
@@ -75,7 +117,7 @@ def match_score(query: set, name: str) -> float:
     unexplained = (len(head) - matched_head) * 0.5
     specificity = matched_head / (matched_head + unexplained) if matched_head else 0.0
     score = len(covered) / len(query) * (0.75 + 0.25 * specificity)
-    numbers = {t for t in query if t.isdigit()}
+    numbers = {t for t in query if _MODEL_NUMBER_RE.match(t)}
     if numbers and not numbers <= candidate:
         score *= 0.4
     if (_VARIANT_TOKENS & candidate) ^ (_VARIANT_TOKENS & query):

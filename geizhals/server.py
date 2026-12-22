@@ -688,24 +688,22 @@ async def match_geizhals(
     tokens = matching.title_tokens(title)
     if not tokens:
         raise ToolError(f"Nothing searchable left in the title {title!r} once the ad words are dropped.")
-    # long ad titles are mostly prose; the leading words carry the product
-    query = " ".join(tokens[:8])
-    data = await api.search_products(query, loc=loc, hloc=hloc, lang="en", category=category, rows=30)
-    products = data.get("products") or []
-    if not products and len(tokens) > 4:  # too specific -- retry on the head of the title
-        query = " ".join(tokens[:4])
-        data = await api.search_products(query, loc=loc, hloc=hloc, lang="en", category=category, rows=30)
-        products = data.get("products") or []
-
     wanted = set(tokens)
-    candidates = []
-    for hit in (summaries.search_hit(p, summaries.site_for(loc)) for p in products):
-        score = matching.match_score(wanted, hit["name"] or "")
-        if not hit["category_code"]:
-            score = round(score * matching.UNCATEGORISED_FACTOR, 3)
-        if score:
-            candidates.append({"confidence": score,
-                               **{k: v for k, v in hit.items() if k in matching.CANDIDATE_FIELDS}})
+    found: dict = {}
+    # long ad titles are mostly prose; the leading words carry the product, and
+    # when eight of them match nothing convincing, four are less specific
+    for query in dict.fromkeys(" ".join(tokens[:n]) for n in (8, 4)):
+        data = await api.search_products(query, loc=loc, hloc=hloc, lang="en", category=category, rows=30)
+        for hit in (summaries.search_hit(p, summaries.site_for(loc)) for p in data.get("products") or []):
+            score = matching.match_score(wanted, hit["name"] or "", hit["category_code"])
+            if not hit["category_code"]:
+                score = round(score * matching.UNCATEGORISED_FACTOR, 3)
+            if score:
+                found[hit["id"]] = {"confidence": score,
+                                    **{k: v for k, v in hit.items() if k in matching.CANDIDATE_FIELDS}}
+        if any(c["confidence"] >= 0.5 for c in found.values()):
+            break
+    candidates = list(found.values())
     candidates.sort(key=lambda c: (-c["confidence"], c["best_price"] is None))
     result = {"query": query, "count": len(candidates), "candidates": candidates[:limit]}
     if not candidates:
