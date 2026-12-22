@@ -47,6 +47,28 @@ async def test_product_history_and_ratings(call):
     assert ratings["total"] > 0
 
 
+async def test_reviews_and_tests_on_request(call):
+    ratings = await call("get_product_ratings", product_id=PRODUCT_ID, reviews=3)
+    assert 0 < len(ratings["reviews"]) <= 3 and all(r["text"] for r in ratings["reviews"])
+    product = await call("get_product", product_id=PRODUCT_ID, tests=2, offer_sort="total")
+    assert product["tests"][0]["url"]
+    totals = [o["total"] for o in product["offers"] if "total" in o]
+    assert totals == sorted(totals)
+
+
+async def test_spec_filters_narrow_a_category(call):
+    # Geizhals ignores a filter it does not know, so a changed id scheme would
+    # show up as an unfiltered list
+    everything = await call("browse_category", category="gra16_512", rows=1)
+    [memory] = [f for f in (await call("get_category_filters", category="gra16_512",
+                                       query="speichergröße ab 16gb"))["filters"]
+                if f["name"] == "Speichergröße ab"]
+    [[value_id, _, count]] = memory["values"]
+    filtered = await call("browse_category", category="gra16_512", filters=[value_id], rows=1)
+    assert 0 < filtered["total"] < everything["total"]
+    assert abs(filtered["total"] - count) <= 5
+
+
 async def test_browse_compare_and_deals(call):
     browse = await call("browse_category", category="cpuamdam4", rows=5)
     assert browse["results"]

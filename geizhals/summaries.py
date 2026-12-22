@@ -3,6 +3,7 @@ whichever endpoint they came from."""
 
 import html
 import re
+import textwrap
 import urllib.parse
 from datetime import datetime, timezone
 from typing import Optional
@@ -59,6 +60,13 @@ def clean_html(value):
     # spec values carry dates as dd.mm.yyyy on one code path and ISO on another
     match = _DE_DATE_RE.match(text)
     return f"{match[3]}-{match[2]}-{match[1]}" if match else text
+
+
+def excerpt(value, limit: int) -> Optional[str]:
+    """Plain text cut at a word, for reviews that can run to pages."""
+    # test abstracts carry soft hyphens inside words
+    text = (clean_html(value) or "").replace("\xad", "")
+    return textwrap.shorten(text, limit, placeholder=" …") or None
 
 
 def site_for(loc: str) -> str:
@@ -170,6 +178,8 @@ def product(p: dict, site: str = "geizhals.at") -> dict:
         "images": _image_urls(p.get("images")),
         "url": link(site, p.get("gzhid")),
         "test_reviews": len(p.get("test_reviews") or []),
+        # 0-100, over the tests that give a score
+        "test_score": p.get("average_test_reviews_metascore") or None,
         "gtin": p.get("gtin") or None,
         # clothing and shoes: the sizes on offer, which a price alarm can be limited to
         "sizes": [s["name"] for s in ((p.get("sizechart") or {}).get("sizes") or [])
@@ -202,6 +212,30 @@ def offer(o: dict, loc: str) -> dict:
         # Geizhals' own click-out to this shop's offer, the link its offer list uses
         "url": f"https://{site_for(loc)}/{redirect.lstrip('/')}" if redirect else None,
         "shop_rating_count": rating.get("count"),
+    }
+
+
+REVIEW_CHARS = 400
+ABSTRACT_CHARS = 200
+
+
+def review(r: dict) -> dict:
+    return {
+        "stars": r.get("star_rating"),
+        "date": (r.get("timestamp") or "")[:10] or None,
+        "title": excerpt(r.get("title"), 100),
+        "text": excerpt(r.get("text"), REVIEW_CHARS),
+    }
+
+
+def test_report(t: dict) -> dict:
+    """One magazine test; the title starts with the magazine's site."""
+    return {
+        "title": excerpt(t.get("title"), 150),
+        "date": iso_date(t.get("ctime")),
+        "score": t.get("metascore"),
+        "abstract": excerpt(t.get("abstract"), ABSTRACT_CHARS),
+        "url": t.get("url"),
     }
 
 

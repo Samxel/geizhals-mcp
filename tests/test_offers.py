@@ -54,6 +54,19 @@ async def test_n_offers_trims_and_is_bounded(product, call):
         await call("get_product", product_id=3381918, n_offers=0)
 
 
+async def test_offers_can_be_ranked_with_shipping(api, call):
+    raw = search_hit(1, "Sony WH-1000XM5 Black", best=210.0, offers=3)
+    raw["offers"] = [offer("pickup", 200.0), offer("dear-shipping", 210.0, shipping={"b": {"shipping_price": 9.0}}),
+                     offer("free-shipping", 215.0, shipping={"b": {"shipping_price": 0}})]
+    api.on("query_product", {"response": [raw]})
+    by_price = await call("get_product", product_id=1, n_offers=2)
+    assert [o["shop"] for o in by_price["offers"]] == ["pickup", "dear-shipping"]
+    by_total = await call("get_product", product_id=1, n_offers=2, offer_sort="total")
+    assert [o["shop"] for o in by_total["offers"]] == ["free-shipping", "dear-shipping"]
+    # the cheapest total can sit behind the n_offers cheapest prices
+    assert [p["params"]["n_offers"] for p in api.sent("query_product")] == [2, 100]
+
+
 async def test_every_offer_links_straight_to_the_shop(product, call):
     result = await call("get_product", product_id=3381918)
     assert result["url"] == "https://geizhals.at/a3381918.html"

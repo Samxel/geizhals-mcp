@@ -47,6 +47,11 @@ id is one product. variant_id is shared by all sibling variants of a product \
 it. Category codes come from list_categories, a hit's category_code or the \
 search facets; don't guess them.
 
+Review texts and test reports are only sent on request: get_product_ratings \
+with reviews, get_product with tests. Get them when the user asks about \
+quality, drawbacks or reliability. Otherwise, if a product you recommend has \
+plenty of ratings or tests, offer them in one closing sentence.
+
 available: false means a product has no live offers right now (discontinued or \
 temporarily unlisted). Such hits carry their all-time price range, and \
 get_product adds the last known price.
@@ -150,6 +155,9 @@ def _tool(fn=None, *, annotations: ToolAnnotations = ONLINE):
 MAX_ROWS = 50
 MAX_COMPARE = 10
 MAX_OFFERS = 20
+ALL_OFFERS = 100
+MAX_REVIEWS = 20
+MAX_TESTS = 10
 MAX_FILTERS = 6
 MAX_FILTER_VALUES = 30
 
@@ -192,7 +200,7 @@ async def search_geizhals(
     reports that floor as 0 whatever the hits cost.
 
     Args:
-        query: Free-text search term.
+        query: Free-text search term or an EAN.
         category: Category code to restrict to.
         manufacturer: Manufacturer id from ``facets.manufacturers``.
         sort: "" (relevance, default), "p" (cheapest first) or "-p" (most
@@ -249,27 +257,35 @@ async def _last_known_price(product_id: int, loc: str) -> dict:
 @_tool
 async def get_product(product_id: int, *, loc: Country = "at",
                       hloc: Optional[list[Country]] = None,
-                      lang: Literal["en", "de"] = "en", n_offers: int = 5) -> dict:
+                      lang: Literal["en", "de"] = "en", n_offers: int = 5,
+                      offer_sort: Literal["price", "total"] = "price", tests: int = 0) -> dict:
     """Full detail of one product: live ``best_price``, ``offer_count``,
     cheapest ``shop``, rating, images, ``gtin``, ``variant_count``, the number of
-    test reviews and the all-time price range (``alltime_*``, not today's price).
-    Without live offers it adds ``last_known_price``, ``last_known_date`` and
-    ``days_since_last_price``.
+    test reviews with their ``test_score`` out of 100 and the all-time price
+    range (``alltime_*``, not today's price). Without live offers it adds
+    ``last_known_price``, ``last_known_date`` and ``days_since_last_price``.
 
     ``offers`` lists the cheapest shops with ``price``, ``shipping`` (cheapest
     method, left out for pickup-only shops), ``total``, the shop's own
     ``availability`` text, its ``shop_rating`` out of 5 and a ``url`` straight
-    to that shop's offer. Sorting by ``total`` can change the winner.
+    to that shop's offer.
 
     Args:
         product_id: The Geizhals product id, e.g. a search hit's ``id``.
         n_offers: Shop offers to list, cheapest first, at most 20. Default 5.
+        offer_sort: "total" ranks them with shipping, which can change the
+            winner; pickup-only shops then come last.
+        tests: Magazine tests to include with score, abstract and link, at
+            most 10. Default 0.
     """
     n_offers = min(_cap(n_offers, "n_offers"), MAX_OFFERS)
+    by_total = offer_sort == "total"
     payload = {
         "query": str(product_id),
         "type": "id",
-        "params": api.params(loc, hloc, lang=lang, n_offers=n_offers, add_ratings=1, merchant_details=1,
+        # Geizhals ranks by price alone, so ranking by total needs every offer
+        "params": api.params(loc, hloc, lang=lang, n_offers=ALL_OFFERS if by_total else n_offers,
+                          add_ratings=1, merchant_details=1,
                           bestprice_extrema=True, review_details=1, test_reviews=True,
                           image_size="n"),
     }
@@ -277,8 +293,13 @@ async def get_product(product_id: int, *, loc: Country = "at",
     if not response:
         raise ToolError(f"No product with id {product_id}.")
     product = summaries.product(response[0], summaries.site_for(loc))
-    product["offers"] = [summaries.offer(o, loc) for o in (response[0].get("offers") or [])[:n_offers]
-                         if isinstance(o, dict)]
+    offers = [summaries.offer(o, loc) for o in response[0].get("offers") or [] if isinstance(o, dict)]
+    if by_total:
+        offers.sort(key=lambda o: o["total"] if o["total"] is not None else float("inf"))
+    product["offers"] = offers[:n_offers]
+    if tests > 0:
+        product["tests"] = [summaries.test_report(t) for t in
+                            (response[0].get("test_reviews") or [])[:min(tests, MAX_TESTS)]]
     if not product["available"]:
         product.update(await _last_known_price(product_id, loc))
     return product
@@ -372,18 +393,25 @@ async def get_price_history(product_id: int, *, days: int = 31,
 
 
 @_tool
-async def get_product_ratings(product_id: int, *, loc: Country = "at") -> dict:
+async def get_product_ratings(product_id: int, *, loc: Country = "at", reviews: int = 0,
+                              max_stars: Optional[int] = None) -> dict:
     """User ratings of one product: ``average``, ``total`` and the count
-    per star, plus a ``reviews_url``. The review texts are not included.
+    per star, plus a ``reviews_url``. Review texts only come with ``reviews``.
 
     Args:
         product_id: The Geizhals product id.
+        reviews: Newest reviews to include, long ones shortened, at most 20.
+            Default 0; 5 are enough for an impression.
+        max_stars: Only reviews of at most this many stars, e.g. 3 to see
+            what buyers complain about.
     """
-    # pagesize/sort only page the review texts, which are not returned; the
-    # aggregates always cover every rating
+    reviews = min(max(reviews, 0), MAX_REVIEWS)
+    # pagesize/sort only page the review texts; the aggregates always cover
+    # every rating. Geizhals cannot filter by stars, so that takes a full page.
     payload = {
         "product_id": product_id, "filter_ghonly": 0, "offset": 0,
-        "pagesize": 1, "sort": "latest", "params": {"comments": True},
+        "pagesize": api.page_size(100 if reviews and max_stars else reviews),
+        "sort": "latest", "params": {"comments": True},
     }
     data = await api.post("query_product_ratings", payload)
     per_star = data.get("per_star_rating_count") or {}
@@ -402,6 +430,9 @@ async def get_product_ratings(product_id: int, *, loc: Country = "at") -> dict:
         "total": total,
         "per_star": {star: per_star[star] for star in sorted(per_star, reverse=True)},
         "reviews_url": url,
+        "reviews": [summaries.review(r) for r in data.get("ratings") or []
+                    if r.get("text") and (r.get("star_rating") or 0) <= (max_stars or 5)][:reviews]
+                   if reviews else None,
     }
 
 

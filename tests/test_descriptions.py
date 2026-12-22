@@ -28,7 +28,8 @@ async def test_tool_listing_stays_small():
     # was ~21.8k characters before the shared notes moved into the instructions;
     # create_price_alarm added ~1k on top of ~13.6k; titles and null branches
     # leaving the schemas took ~2.3k off again; the spec filters added ~0.9k
-    assert sum(sizes.values()) < 13_800, sizes
+    # and the reviews, tests and offer ranking ~0.7k
+    assert sum(sizes.values()) < 14_500, sizes
     assert max(sizes.values()) < 2_500, sizes
 
 
