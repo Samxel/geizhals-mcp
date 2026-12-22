@@ -30,6 +30,8 @@ Which tool to use:
 - a product or model by name: search_geizhals. Its hits already carry the live \
 price, cheapest shop, rating and availability.
 - a product type such as "washing machines": list_categories, then browse_category.
+- a product type with specs ("notebook with 32 GB RAM"): list_categories, \
+get_category_filters, then browse_category with filters.
 - what a model costs across all its variants: get_model_price_range.
 - a second-hand ad: match_geizhals, then get_model_price_range for the new price.
 - more on a known id: get_product, get_price_history, get_product_ratings or \
@@ -148,6 +150,8 @@ def _tool(fn=None, *, annotations: ToolAnnotations = ONLINE):
 MAX_ROWS = 50
 MAX_COMPARE = 10
 MAX_OFFERS = 20
+MAX_FILTERS = 6
+MAX_FILTER_VALUES = 30
 
 
 def _cap(value: int, name: str) -> int:
@@ -406,6 +410,7 @@ async def browse_category(category: str, *, loc: Country = "at",
                           hloc: Optional[list[Country]] = None,
                           lang: Literal["en", "de"] = "en", sort: CategorySort = "t",
                           price_min: Optional[float] = None, price_max: Optional[float] = None,
+                          filters: Optional[list[str]] = None,
                           rows: int = 10, offset: int = 0) -> dict:
     """List the products of one category, for when the user names a
     product type ("washing machines") rather than a product. Take the code
@@ -420,27 +425,23 @@ async def browse_category(category: str, *, loc: Country = "at",
         sort: "t" (relevance, default), "p" (cheapest first), "-p" (most
             expensive first), "n" (newest listings) or "bew" (best rated).
         price_min / price_max: Optional bounds on the best price.
+        filters: Value ids from ``get_category_filters``. Values of one filter
+            are alternatives, different filters must all apply.
         rows: Results per page, at most 50. Default 10.
         offset: Paging offset. Default 0.
     """
     rows = _cap(rows, "rows")
     if price_min is not None and price_max is not None and price_min > price_max:
         raise ToolError(f"price_min ({price_min}) is above price_max ({price_max}); swap them.")
-    params = api.params(loc, hloc, lang=lang, offset=offset, pagesize=api.page_size(rows), sort=sort,
-                     deals_as_array=1, add_metadata=True, asd=False, price_range=1,
-                     bpmin=price_min or 0.0, bpmax=price_max or 250000.0,
-                     reverse_order=0, t="alle", v="e", vl=loc, xf="", asuch="",
-                     hide_deals=0, omit_description=1, allow_other_hloc=1, new_filters=0)
-    try:
-        response = await api.post("categorylist", {"category": category, "params": params})
-    except api.UpstreamError as exc:
-        if exc.status != 400:
-            raise
-        raise api.UpstreamError(
-            f"{exc} '{category}' is probably not a valid category code -- use "
-            f"list_categories to look one up.", exc.status
-        ) from exc
-    data = response.get("response") or {}
+    if filters:
+        known = {v.get("id") for f in await api.category_filters(category, loc) for v in f.get("values") or []}
+        unknown = [f for f in filters if f not in known]
+        if unknown:
+            raise ToolError(f"'{category}' has no filter value {', '.join(unknown)}; take the ids "
+                            f"from get_category_filters.")
+    data = await api.category_products(category, loc=loc, hloc=hloc, lang=lang, sort=sort,
+                                       price_min=price_min, price_max=price_max, filters=filters,
+                                       rows=rows, offset=offset)
     products = data.get("productlist") or data.get("products") or []
     return {
         # named once here rather than on every hit, which all share it
@@ -454,6 +455,33 @@ async def browse_category(category: str, *, loc: Country = "at",
         "results": [summaries.category_hit(p, category, summaries.site_for(loc))
                     for p in products[:rows] if isinstance(p, dict)],
     }
+
+
+@_tool
+async def get_category_filters(category: str, query: Optional[str] = None, *,
+                               loc: Country = "at") -> dict:
+    """Spec filters of a category, for ``browse_category``. Without ``query``
+    only their names, as a category can have over a hundred. With one, the
+    filters matching every word of it, their ``values`` as ``[id, name,
+    product count]``.
+
+    Args:
+        category: Category code.
+        query: Filter or value name in German, as Geizhals names them:
+            "RAM ab" (at least), "Display-Größe bis" (at most), "RTX 5070 Ti".
+    """
+    filters = await api.category_filters(category, loc)
+    if not query:
+        return {"category_code": category, "filters": [f.get("title") for f in filters]}
+    found = categories.search_filters(filters, query)
+    result = {"category_code": category, "matched": len(found), "filters": [
+        {"name": f["title"], "values": [[v.get("id"), v.get("name"), v.get("count")]
+                                        for v in f["values"][:MAX_FILTER_VALUES]],
+         "more_values": max(len(f["values"]) - MAX_FILTER_VALUES, 0) or None}
+        for f in found[:MAX_FILTERS]]}
+    if not found:
+        result["note"] = "Nothing matched. Leave query out for the names of all filters."
+    return result
 
 
 @_tool

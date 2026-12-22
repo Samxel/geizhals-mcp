@@ -214,6 +214,50 @@ async def search_products(query: str, *, loc: str, hloc, lang: str, category=Non
 
 
 # ---------------------------------------------------------------------------
+# Category listings
+# ---------------------------------------------------------------------------
+# A category's spec filters hardly change, and an answer with them is ~150 kB
+# for notebooks, so they are kept between looking one up and browsing with it.
+FILTERS_CACHE_SECONDS = 600
+_filters_cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
+
+
+async def category_products(category: str, *, loc: str, hloc=None, lang: str = "en", sort: str = "t",
+                            price_min=None, price_max=None, filters=None, rows: int = 1,
+                            offset: int = 0) -> dict:
+    """Raw category listing. Geizhals ignores an unknown `filters` id instead of
+    rejecting it, so check them against category_filters first."""
+    payload = {
+        "category": category,
+        "params": params(loc, hloc, lang=lang, offset=offset, pagesize=page_size(rows), sort=sort,
+                         deals_as_array=1, add_metadata=True, asd=False, price_range=1,
+                         bpmin=price_min or 0.0, bpmax=price_max or 250000.0,
+                         reverse_order=0, t="alle", v="e", vl=loc, xf="~".join(filters or []), asuch="",
+                         hide_deals=0, omit_description=1, allow_other_hloc=1, new_filters=0),
+    }
+    try:
+        return (await post("categorylist", payload)).get("response") or {}
+    except UpstreamError as exc:
+        if exc.status != 400:
+            raise
+        raise UpstreamError(
+            f"{exc} '{category}' is probably not a valid category code -- use "
+            f"list_categories to look one up.", exc.status
+        ) from exc
+
+
+async def category_filters(category: str, loc: str) -> list[dict]:
+    """The spec filters of a category, from a fresh cache if any."""
+    now = time.monotonic()
+    for key in [k for k, (at, _) in _filters_cache.items() if now - at >= FILTERS_CACHE_SECONDS]:
+        del _filters_cache[key]
+    if (category, loc) not in _filters_cache:
+        data = await category_products(category, loc=loc)
+        _filters_cache[category, loc] = (now, [f for f in data.get("filters") or [] if isinstance(f, dict)])
+    return _filters_cache[category, loc][1]
+
+
+# ---------------------------------------------------------------------------
 # Deal feed
 # ---------------------------------------------------------------------------
 # bestprice_development pages with `pg` (offset and page are ignored) and serves

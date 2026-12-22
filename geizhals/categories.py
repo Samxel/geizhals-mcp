@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import unicodedata
 from pathlib import Path
 from typing import Optional
@@ -82,6 +83,25 @@ def search(query: Optional[str], lang: str = "en") -> list[dict]:
     return [{"code": code, "path": path_de if lang == "de" else path}
             for code, path, path_de in canonical
             if not q or q in _norm(path) or q in _norm(path_de)]
+
+
+def search_filters(filters: list[dict], query: str) -> list[dict]:
+    """The spec filters whose title holds every word of `query`, with all their
+    values, or that hold them together with a value, with only those values.
+    Titles that have the words as whole words come first, so "ram" puts "RAM ab"
+    before "Programmspeicher", then the ones Geizhals itself shows up front."""
+    words = fold(query).split()
+    found = []
+    for f in filters:
+        title = fold(f.get("title") or "")
+        values = [v for v in f.get("values") or [] if isinstance(v, dict)]
+        in_title = all(w in title for w in words)
+        if not in_title:
+            values = [v for v in values if all(w in f"{title} {fold(v.get('name') or '')}" for w in words)]
+        if values:
+            whole = in_title and set(words) <= set(re.findall(r"\w+", title))
+            found.append(((not whole, not in_title, not f.get("visible")), {**f, "values": values}))
+    return [f for _, f in sorted(found, key=lambda entry: entry[0])]
 
 
 def in_category(code: Optional[str], label: Optional[str], wanted: str) -> bool:

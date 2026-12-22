@@ -48,8 +48,9 @@ class FakeAPI:
 def api(monkeypatch):
     fake = FakeAPI()
     monkeypatch.setattr(geizhals.api, "post", fake)
-    # a feed cached by an earlier test would hide this test's canned one
+    # a feed or filter list cached by an earlier test would hide this test's canned one
     geizhals.api._deals_cache.clear()
+    geizhals.api._filters_cache.clear()
     return fake
 
 
