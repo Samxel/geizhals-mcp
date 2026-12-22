@@ -69,7 +69,8 @@ async def test_get_deals_by_category_and_offer_count(api, call):
 
 
 async def test_browse_category_normalizes_hits(api, call):
-    api.on("categorylist", {"response": {"total": 1322, "price_range": {"min": 20.0, "max": 599.99},
+    api.on("categorylist", {"response": {"total": 1322, "count": 640,
+                                          "price_range": {"min": 20.0, "max": 599.99},
                                           "products": [category_hit(5, "Bosch WAN28127", best=467.0,
                                                                     rating_stars=4.7, rating_count=65)]}})
     result = await call("browse_category", category="hwaschf", price_max=600)
@@ -78,6 +79,8 @@ async def test_browse_category_normalizes_hits(api, call):
     assert result["category"] == ["Home & Living", "Washing & Drying", "Washing Machines"]
     assert (result["category_code"], hit["category_code"]) == ("hwaschf", "hwaschf")
     assert result["price_range"] == {"min": 20.0, "max": 599.99}
+    # what matches the bounds, not the whole category
+    assert result["total"] == 640
 
 
 async def test_list_categories_matches_english_and_german():

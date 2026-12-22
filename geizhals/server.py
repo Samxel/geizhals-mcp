@@ -446,7 +446,9 @@ async def browse_category(category: str, *, loc: Country = "at",
         # named once here rather than on every hit, which all share it
         "category_code": category,
         "category": CATEGORY_PATH[lang].get(category),
-        "total": data.get("total"),
+        # total is the size of the category, whatever the bounds; count is what
+        # matches them and has an offer, which is also as far as offset pages
+        "total": data.get("count"),
         # unlike the search facet, this one is real
         "price_range": data.get("price_range"),
         "results": [summaries.category_hit(p, category, summaries.site_for(loc))
