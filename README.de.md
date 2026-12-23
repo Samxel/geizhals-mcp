@@ -157,7 +157,7 @@ Befehl `geizhals-mcp` und `python -m geizhals` dasselbe wie `python main.py`.
 ## Tools
 
 Die meisten Tools haben drei gemeinsame Parameter: `loc` ist die Länderseite,
-`"at"` (Standard) oder `"de"`; `hloc` listet die Shop-Länder, die einbezogen
+`"at"` (Standard) oder `"de"`; `hloc` nennt weitere Shop-Länder, die einbezogen
 werden, und ist standardmäßig `[loc]`; `lang` (`"en"` oder `"de"`) bestimmt die
 Sprache der Kategorienamen. Ergebnisse kommen als kompaktes JSON, Felder ohne
 Wert fallen weg. Jedes Produkt, jeder Treffer und jeder Deal hat seine `url`,
@@ -169,7 +169,7 @@ Server-Anweisungen bitten die KI, alles zu verlinken, was sie nennt.
 
 Produkte per Suchbegriff oder EAN finden, mit Filtern für Kategorie und Hersteller,
 Sortierung und Blättern (`rows` standardmäßig 5, höchstens 50). Jeder Treffer
-bringt seinen aktuellen `best_price`, `avg_price`, `offer_count`, `currency`,
+bringt seinen aktuellen `best_price`, `avg_price`, `offer_count`,
 den günstigsten `shop`, `rating_*`, `category_code` und ein `available`-Flag
 mit. Eine einfache Frage nach Preis oder Bewertung braucht also keinen
 weiteren Aufruf. Treffer ohne aktuelle Angebote bekommen `alltime_price_min` /
@@ -237,7 +237,8 @@ Einträge) oder `"bew"` (beste Bewertung). Die Treffer haben dieselben Felder
 wie bei `search_geizhals`. Die Kategorie wird einmal oben im Ergebnis genannt
 statt in jedem Treffer, und die mitgelieferte `price_range` ist die echte der
 Kategorie (die der Suchfacette ist es nicht). `filters` nimmt Wert-IDs aus
-`get_category_filters`: Werte desselben Filters sind Alternativen,
+`get_category_filters`: Werte desselben Filters sind Alternativen (Marke, Auflösung), außer ein
+Produkt kann mehrere haben (HDR-Formate), dann braucht es alle;
 verschiedene Filter müssen alle zutreffen. Eine unbekannte ID ist ein Fehler,
 weil Geizhals selbst sie stillschweigend ignorieren würde. `specs` ergänzt
 jeden Treffer um die genannten Eigenschaften, z. B. `["RAM", "Display"]`.

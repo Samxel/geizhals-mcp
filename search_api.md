@@ -46,7 +46,7 @@ Most methods take a `params` object with:
 | Field | Meaning |
 |---|---|
 | `loc` | pricing site / country (`at`, `de`, `eu`, `uk`, `pl`; see [Sites](#sites)) |
-| `hloc` | list of shop countries to include |
+| `hloc` | shop countries; the site's own is always included |
 | `lang` | response language (`en`, `de`) |
 | `pagesize` / `offset` | paging. `pagesize` is validated against a fixed set (1, 5, 10, 30, 100, 300, 1000); any other value returns 400, and so does an `offset` that is no multiple of it |
 | `n_offers` | how many offers to include per product |
@@ -127,7 +127,9 @@ just an e-mail address:
   matching almost anything: `total` then exceeds that of the same search
   without a sort.
 - Two values of one `range_from` / `range_to` filter match nothing; several of
-  an `enum` or `substring` filter are alternatives.
+  a filter like brand are alternatives, several features (HDR10+ and Dolby
+  Vision) must all apply.
+- Some 150 calls in a few minutes bring a 429 that lasts over ten minutes.
 - `compare_products` answers an unknown id with an empty product.
 - `query_product`'s `test_reviews[]` has `title`, `abstract`, `url`, `ctime` and,
   when the test gives a score, a 0-100 `metascore`;
@@ -182,7 +184,7 @@ Each endpoint takes its own set, and they fail differently:
 the ones shown up front, and `values[]` with `id`, `name` and `count`.
 
 - `xf` takes value ids joined with `~`, exactly as listed
-  (`12_32768~525_ASUS`). Values of one filter are ORed, different filters ANDed.
+  (`12_32768~525_ASUS`). Values of one filter are ORed (features ANDed), different filters ANDed.
 - An unknown id is ignored without an error, so the answer is unfiltered.
 - Titles and values are German whatever `lang` says.
 - Notebooks have 168 filters with about 2100 values, ~150 kB of JSON.

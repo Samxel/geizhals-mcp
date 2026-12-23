@@ -55,3 +55,11 @@ async def test_window_is_snapped_and_the_series_can_be_skipped(api, call):
     assert "series" not in result
     assert result["available"] is False
     assert result["last_price"] == 90.0
+
+
+async def test_months_off_sale_are_named(api, call):
+    data = history([100.0, 90.0])
+    data["response"][0][0] -= 100 * 86_400_000
+    api.on("price_history", data)
+    (gap,) = (await call("get_price_history", product_id=1, days=365))["gaps"]
+    assert gap[1] == "2026-09-27"

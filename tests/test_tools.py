@@ -21,7 +21,7 @@ async def test_search_summarizes_hits_and_facets(api, call):
     assert hit["best_price"] == 917.55
     assert hit["category_code"] == "gra16_512"
     assert hit["shop"] == "alza.at"
-    assert hit["available"] is True
+    assert "available" not in hit and "currency" not in hit  # only the exception is told
     assert result["facets"]["categories"] == [{"id": "gra16_512", "name": "Graphics Cards / PCIe", "count": 82}]
     assert api.sent("search_product")[0]["params"]["pagesize"] == 5
 
@@ -172,3 +172,19 @@ async def test_get_model_price_range_detects_the_category(api, call):
     result = await call("get_model_price_range", model="RTX 5070")
     assert result["category_code"] == "gra16_512"
     assert (result["min"], result["max"], result["variants"]) == (846.05, 861.08, 2)
+
+
+async def test_compare_says_shared_specs_once(api, call):
+    def one(id, colour):
+        return {"id": id, "name": f"Phone {colour}", "cat": "umtsover", "price_raw": 1.0, "offers": 1,
+                "properties": ["RAM", "Farbe"], "propvalues": ["8GB", colour]}
+    api.on("compare_products", {"response": [one(1, "rot"), one(2, "blau")]})
+    api.on("products_details", {"response": {}})
+    result = await call("compare_products", product_ids=[1, 2])
+    assert result["same_specs"] == {"RAM": "8GB"} and [p["specs"] for p in result["products"]] == [
+        {"Farbe": "rot"}, {"Farbe": "blau"}]
+
+
+@pytest.mark.parametrize("word, code", [("laptop", "nb"), ("Smartphones", "umtsover"), ("tv", "tvlcd"), ("GPU", "gra16_512")])
+async def test_everyday_words_find_their_category(call, word, code):
+    assert (await call("list_categories", query=word))["categories"][0]["code"] == code

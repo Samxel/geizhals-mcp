@@ -155,7 +155,7 @@ http://127.0.0.1:8000/mcp`. Host, port and path live at the top of
 ## Tools
 
 Most tools take three shared parameters: `loc` is the country site, `"at"`
-(default) or `"de"`; `hloc` lists the shop countries to include and defaults to
+(default) or `"de"`; `hloc` adds another country's shops and defaults to
 `[loc]`; `lang` (`"en"` or `"de"`) sets the language of category names. Results
 come as compact JSON, and fields without a value are left out. Every product,
 hit and deal carries its `url`, and every shop offer a `url` straight to that
@@ -166,7 +166,7 @@ shop's offer; the server instructions ask the AI to link whatever it names.
 
 Search products by keyword or EAN, with filters for category and manufacturer, sorting
 and paging (`rows` 5 by default, up to 50). Every hit carries its current
-`best_price`, `avg_price`, `offer_count`, `currency`, cheapest `shop`,
+`best_price`, `avg_price`, `offer_count`, cheapest `shop`,
 `rating_*`, `category_code` and an `available` flag, so a plain
 price-or-rating question needs no follow-up call. Hits with no live offers add
 `alltime_price_min` / `alltime_price_max` / `alltime_last_date`, so even
@@ -229,7 +229,8 @@ up or down), `"n"` (newest listings) or `"bew"` (best rated). Hits use the same
 field names as `search_geizhals`. The category is named once at the top of the
 result rather than in every hit, and the `price_range` returned alongside is
 the category's real one (the search facet's is not). `filters` takes value ids
-from `get_category_filters`: values of the same filter are alternatives,
+from `get_category_filters`: values of the same filter are alternatives (brand, resolution) unless
+a product can have several of them (HDR formats), then it needs all;
 different filters must all apply. An unknown id is an error, because Geizhals
 itself would silently ignore it. `specs` adds the named specs to every hit,
 e.g. `["RAM", "Display"]`.

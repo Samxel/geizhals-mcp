@@ -5,14 +5,17 @@ import re
 from typing import Optional
 
 from geizhals import api, summaries
-from geizhals.categories import CATEGORY_PATH, fold
+from geizhals.categories import CATEGORY_PATH, fold, is_accessory
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 # Ad titles fuse the series and the model number ("RTX5070", "GTX1080Ti"); Geizhals
 # always spaces them. Split those so the two sides are comparable.
-_FUSED_RE = re.compile(r"^([a-z]{2,4}(?=\d{3})|[a-z]{5,})(\d{1,5})([a-z]{0,3})$")
+_FUSED_RE = re.compile(r"^([a-z]{2,4}(?=\d{3})|[a-z]{4}(?=\d{2})|[a-z]{5,})(\d{1,5})([a-z]{0,3})$")
 # Geizhals writes "128GB", ads as often "128 GB"
 _SPACED_UNIT_RE = re.compile(r"\b(\d+)\s+(gb|tb|mb|mm|hz)\b")
+# A lens is told apart by its aperture, written "f/1.4", "f1.4" or just "50mm 1.4"
+_APERTURE_RE = re.compile(r"(?:(?<=mm )f?/?|\bf/?)(\d{1,2})(?:[.,](\d))?(?![\da-z])(?:-\d{1,2}(?:[.,]\d)?)?")
+_CONSOLE_RE = re.compile(r"\bps([1-5])\b")
 # What tells two generations apart: "5070", but also "M2" and "S24".
 _MODEL_NUMBER_RE = re.compile(r"^[a-z]?\d+$")
 # Numbers that are not part of a model's name: battery health ("Akku 91%"),
@@ -21,7 +24,7 @@ _ASIDE_RE = re.compile(
     r"\b(?:(?:akku|batterie)\w*\W+(?:(?:bei|noch|auf|zustand|kapazitat|gesundheit)\W+)?)?\d{1,3}\s*%"
     r"(?:\s*(?:akku|batterie)\w*)?"
     r"|\b\d\s*x?\s*(?=controller|spiel|game|stuck|stk|kabel|hulle|akku|jahr|monat)"
-    r"|\b\d{1,2}[.,]\d{1,2}(?![a-z0-9])")
+    r"|\b(?:\d\s*x\s*)?\d{1,2}[.,]\d{1,2}(?:\s*ah\b|(?![a-z0-9]))")
 
 # Words a marketplace ad title carries but a Geizhals product name never does.
 # Dropping them is what makes the token overlap between the two comparable.
@@ -42,7 +45,7 @@ _AD_NOISE = {
 _VARIANT_TOKENS = {"ti", "super", "xt", "xtx", "pro", "max", "plus", "ultra", "mini", "le"}
 
 # Geizhals names some products' colours in English and some in German.
-_COLOURS = {"schwarz": "black", "wei": "white", "weiss": "white", "blau": "blue", "rot": "red",
+_COLOURS = {"schwarz": "black", "weiss": "white", "blau": "blue", "rot": "red",
             "grun": "green", "grau": "gray", "grey": "gray", "silber": "silver", "gelb": "yellow",
             "rosa": "pink", "lila": "purple", "violett": "purple"}
 
@@ -51,6 +54,7 @@ _COLOURS = {"schwarz": "black", "wei": "white", "weiss": "white", "blau": "blue"
 # or phone being matched, so they cover every query word and would otherwise
 # score like the product itself.
 UNCATEGORISED_FACTOR = 0.6
+ACCESSORY_FACTOR = 0.75
 
 # What a match needs to be acted on; the rest of a search hit is a get_product
 # call away once the right candidate is known.
@@ -61,9 +65,11 @@ CANDIDATE_FIELDS = {"id", "name", "category_code", "best_price", "offer_count", 
 def title_tokens(text: str) -> list[str]:
     """Comparable tokens of a product name or ad title: folded, de-noised, with
     fused series+number tokens split apart."""
+    text = _CONSOLE_RE.sub(r"playstation \1", _SPACED_UNIT_RE.sub(r"\1\2", fold(text or "")))
+    text = _APERTURE_RE.sub(lambda m: f" f{m[1]}{m[2] or 0} ", text)
     out = []
     previous = ""
-    for token in _TOKEN_RE.findall(_SPACED_UNIT_RE.sub(r"\1\2", _ASIDE_RE.sub(" ", fold(text or "")))):
+    for token in _TOKEN_RE.findall(_ASIDE_RE.sub(" ", text)):
         before, previous = previous, token
         if token in _AD_NOISE or (len(token) < 2 and not _is_model_suffix(token, before)):
             continue
@@ -124,7 +130,18 @@ def match_score(query: set, name: str, category: Optional[str] = None) -> float:
         score *= 0.4
     if (_VARIANT_TOKENS & candidate) ^ (_VARIANT_TOKENS & query):
         score *= 0.5
+    if is_accessory(category):
+        # a cage for a camera spells out the camera's name
+        score *= ACCESSORY_FACTOR
     return round(min(score, 1.0), 3)
+
+
+def query_words(tokens: list[str]) -> list[str]:
+    """What to search a title's tokens as. Geizhals names colours in either
+    language and writes an aperture as "1.4", so these only count in the score."""
+    words = [t for t in tokens if t not in _COLOURS and t not in _COLOURS.values()
+             and not re.fullmatch(r"f\d{2,3}", t)]
+    return words or tokens
 
 
 def median(values: list[float]) -> Optional[float]:
@@ -159,11 +176,19 @@ async def detect_category(model: str, wanted: set, *, loc: str, hloc) -> Optiona
     """
     data = await api.search_products(model, loc=loc, hloc=hloc, lang="en", sort="", rows=30)
     hits = [summaries.search_hit(p) for p in (data.get("products") or [])]
-    scored = [(match_score(wanted, h["name"] or ""), h)
-              for h in model_variants(hits, wanted) if h["category_code"]]
+    hits = [h for h in hits if h["category_code"] and h["name"]]
+    variants = model_variants(hits, wanted)
+    # a notebook names its graphics card among the specs, after the first comma
+    headed = [h for h in hits if wanted <= set(title_tokens(h["name"].split(",")[0]))]
+    named = [h for h in headed if h in variants]
+    # an "RTX 4070 Ti" at least shows where an RTX 4070 belongs
+    siblings = not named and bool(headed)
+    named = named or headed or variants
+    named = [h for h in named if not is_accessory(h["category_code"])] or named
+    scored = [(match_score(wanted, h["name"]), h) for h in named]
     if not scored:
         return None
-    cutoff = max(score for score, _ in scored) - 0.03
+    cutoff = 0 if siblings else max(score for score, _ in scored) - 0.03
     by_category: dict = {}
     for score, hit in scored:
         if score >= cutoff:

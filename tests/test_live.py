@@ -101,7 +101,7 @@ async def test_sold_out_hits_survive_a_price_sort(call):
 async def test_german_site_answers_in_euro(call):
     result = await call("search_geizhals", query="ryzen 7 7800x3d", loc="de", rows=5)
     priced = [hit for hit in result["results"] if hit["best_price"]]
-    assert priced and all(hit["currency"] == "EUR" for hit in priced)
+    assert priced and not any("currency" in hit for hit in priced)  # named only if not EUR
     deals = await call("get_deals", loc="de", limit=3)
     assert deals["deals"]
 

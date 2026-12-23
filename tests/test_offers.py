@@ -3,6 +3,7 @@
 import pytest
 
 from conftest import ToolFailed
+from geizhals import summaries
 from samples import search_hit
 
 pytestmark = pytest.mark.anyio
@@ -71,3 +72,12 @@ async def test_every_offer_links_straight_to_the_shop(product, call):
     result = await call("get_product", product_id=3381918)
     assert result["url"] == "https://geizhals.at/a3381918.html"
     assert result["offers"][0]["url"] == "https://geizhals.at/redir/alza.at-offer"
+
+
+def test_shipping_given_only_as_text_and_the_size():
+    raw = offer("a", 822.0)
+    raw["shop"].update({"shipping": {}, "shipping_texts": {"de": ["ab € 8,-"], "at": ["ab € 12,90"]}})
+    raw["size"] = "40"
+    found = summaries.offer(raw, "de")
+    assert (found["shipping"], found["total"], found["size"]) == (8.0, 830.0, "40")
+    assert summaries.offer(raw, "at")["shipping"] == 12.9

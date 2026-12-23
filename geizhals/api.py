@@ -28,7 +28,7 @@ GH_AUTH_ROLE = "mobileapp-2026-android-3.12.7"
 GH_HMAC_SECRET = "2Uq.p2gD1z5Im,m73u5eSVzeuFZJpcQVtzx.M3OtyW.4LvzO"
 
 MAX_RETRIES = 2
-RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+RETRYABLE_STATUS = {500, 502, 503, 504}
 
 client = httpx.AsyncClient(http2=True)
 
@@ -144,6 +144,11 @@ async def post(endpoint: str, payload: dict, *, base: str = BASE_URL) -> dict:
                         f"Geizhals could not answer the '{endpoint}' request (HTTP "
                         f"{response.status_code}); this is on their side, not the arguments.",
                         response.status_code
+                    )
+                if response.status_code == 429:
+                    raise UpstreamError(
+                        "Geizhals is rate limiting (HTTP 429); the arguments are fine. Wait some minutes before "
+                        "the next call, every further one can prolong it.", 429
                     )
                 if response.status_code >= 400:
                     raise UpstreamError(

@@ -93,3 +93,15 @@ async def test_post_phrases_each_failure(http, status, message, attempts):
         await geizhals.api.post("bestprice_development", {"params": {}})
     assert failure.value.status == status
     assert len(seen) == attempts
+
+
+async def test_a_rate_limit_is_named_and_not_retried(monkeypatch):
+    calls = []
+
+    async def post(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(429, json={"code": 429}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(geizhals.api.client, "post", post)
+    with pytest.raises(geizhals.api.UpstreamError, match="rate limiting"):
+        await geizhals.api.post("search_product", {})
+    assert len(calls) == 1

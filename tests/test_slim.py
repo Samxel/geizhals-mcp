@@ -65,7 +65,7 @@ async def test_match_candidates_carry_only_what_a_match_needs(api, call):
                     best=864.9, offers=18)]))
     [candidate] = (await call("match_geizhals", title="Gigabyte RTX 5070 Windforce OC"))["candidates"]
     assert set(candidate) == {"confidence", "id", "name", "category_code", "best_price", "offer_count",
-                              "available", "shop", "url"}
+                              "shop", "url"}
 
 
 async def test_product_names_the_shop_like_search_does(api, call):

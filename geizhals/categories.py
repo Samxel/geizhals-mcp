@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 def fold(s: str) -> str:
     """Lowercase and strip diacritics, so "Grafikkarte" and "GRAFIKKARTE" match."""
-    return unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode().lower()
+    return unicodedata.normalize("NFKD", str(s).replace("ß", "ss")).encode("ascii", "ignore").decode().lower()
 
 
 def _norm(s: str) -> str:
@@ -65,6 +65,19 @@ def _category_paths() -> dict[str, dict[str, list[str]]]:
 
 CATEGORY_PATH = _category_paths()
 
+# Everyday words that no category name contains, or only a wrong one
+ALIASES = {"laptop": "nb", "smartphone": "umtsover", "handy": "umtsover", "television": "tvlcd", "tv": "tvlcd",
+           "gpu": "gra16_512", "vga": "gra16_512"}
+
+
+def _alias(name: str) -> Optional[str]:
+    key = _norm(name)
+    return ALIASES.get(key) or ALIASES.get(key.removesuffix("s"))
+
+
+def is_accessory(code: Optional[str]) -> bool:
+    return any("zubehor" in fold(label) for label in CATEGORY_PATH["de"].get(code or "") or [])
+
 
 def search(query: Optional[str], lang: str = "en") -> list[dict]:
     """Every browseable category whose English or German path contains `query`
@@ -80,9 +93,11 @@ def search(query: Optional[str], lang: str = "en") -> list[dict]:
         seen.add(code)
         canonical.append((code, path, path_de))
     q = _norm(query) if query else None
+    alias = _alias(query) if query else None
+    canonical.sort(key=lambda entry: entry[0] != alias)
     return [{"code": code, "path": path_de if lang == "de" else path}
             for code, path, path_de in canonical
-            if not q or q in _norm(path) or q in _norm(path_de)]
+            if not q or code == alias or q in _norm(path) or q in _norm(path_de)]
 
 
 def search_filters(filters: list[dict], query: str) -> list[dict]:
@@ -111,6 +126,8 @@ def codes_for(wanted: str) -> set[str]:
     is thus not every category below "Hard Drives & SSDs"."""
     if wanted.strip() in CATEGORY_PATH["en"]:
         return {wanted.strip()}
+    if alias := _alias(wanted):
+        return {alias}
     q = _norm(wanted)
     named: set = set()
     containing: set = set()

@@ -2,6 +2,7 @@
 whichever endpoint they came from."""
 
 import html
+import json
 import re
 import textwrap
 from datetime import datetime, timezone
@@ -25,6 +26,18 @@ def to_float(value) -> Optional[float]:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def _price(value) -> Optional[float]:
+    """Old prices were converted from schillings and marks, with all decimals."""
+    amount = to_float(value)
+    return round(amount, 2) if amount is not None else None
+
+
+def lean(hit: dict) -> dict:
+    """A hit as it goes out: prices are in EUR, and only a product that can't be
+    bought says so."""
+    return {k: v for k, v in hit.items() if (k, v) not in (("currency", "EUR"), ("available", True))}
 
 
 def iso_date(ts) -> Optional[str]:
@@ -140,8 +153,8 @@ def search_hit(p: dict, site: str = "geizhals.at") -> dict:
     bp = p.get("bestprices") or {}
     if not available and bp:
         hit.update({
-            "alltime_price_min": to_float(bp.get("min")),
-            "alltime_price_max": to_float(bp.get("max")),
+            "alltime_price_min": _price(bp.get("min")),
+            "alltime_price_max": _price(bp.get("max")),
             "alltime_last_date": iso_date(bp.get("last")),
         })
     return hit
@@ -170,8 +183,8 @@ def product(p: dict, site: str = "geizhals.at") -> dict:
         "rating_count": p.get("rating_count"),
         # bestprices is the observed range over the product's whole listed
         # history, not the price on offer today.
-        "alltime_price_min": to_float(bp.get("min")),
-        "alltime_price_max": to_float(bp.get("max")),
+        "alltime_price_min": _price(bp.get("min")),
+        "alltime_price_max": _price(bp.get("max")),
         "alltime_first_date": iso_date(bp.get("first")),
         "alltime_last_date": iso_date(bp.get("last")),
         "image": next(iter(_image_urls(p.get("images"))), None),
@@ -186,22 +199,34 @@ def product(p: dict, site: str = "geizhals.at") -> dict:
     }
 
 
+_AMOUNT_RE = re.compile(r"€\s*(\d+)(?:[.,](\d{2}))?")
+
+
+def _shipping_from_text(texts, loc: str) -> Optional[float]:
+    if isinstance(texts, dict):
+        texts = texts.get(loc)
+    found = _AMOUNT_RE.search(html.unescape(json.dumps(texts, ensure_ascii=False))) if texts else None
+    return float(f"{found[1]}.{found[2] or 0}") if found else None
+
+
 def offer(o: dict, loc: str) -> dict:
     """One shop's offer: price, cheapest shipping to `loc` and what the shop says
     about stock. Shipping is listed per payment method, and a negative value
     there is a prepayment discount rather than a shipping cost, so those are
-    skipped; a shop with no shipping entry only sells for pickup."""
+    skipped. Some shops only state a text ("ab € 8,-")."""
     shop = o.get("shop") or {}
     price = to_float((o.get("price") or {}).get("value"))
     methods = ((shop.get("shipping") or {}).get(loc) or {}).values()
     costs = [to_float(m.get("shipping_price")) for m in methods if isinstance(m, dict)]
     costs = [c for c in costs if c is not None and c >= 0]
-    shipping = min(costs) if costs else None
+    shipping = min(costs) if costs else _shipping_from_text(shop.get("shipping_texts") or o.get("shipping_texts"), loc)
+    size = o.get("size")
     stock = (((o.get("avl") or {}).get("descr") or [{}])[0] or {}).get("text") or ""
     rating = shop.get("rating") or {}
     redirect = (o.get("price") or {}).get("url")
     return {
         "shop": shop.get("merchant_name") or shop.get("name"),
+        "size": (size.get("name") if isinstance(size, dict) else size) or None,
         "price": price,
         "shipping": shipping,
         "total": round(price + shipping, 2) if price is not None and shipping is not None else None,
