@@ -67,7 +67,7 @@ CATEGORY_PATH = _category_paths()
 
 # Everyday words that no category name contains, or only a wrong one
 ALIASES = {"laptop": "nb", "smartphone": "umtsover", "handy": "umtsover", "television": "tvlcd", "tv": "tvlcd",
-           "gpu": "gra16_512", "vga": "gra16_512"}
+           "gpu": "gra16_512", "vga": "gra16_512", "fridge": "hkuehlsch"}
 
 
 def _alias(name: str) -> Optional[str]:

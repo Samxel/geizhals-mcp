@@ -34,7 +34,7 @@ _AD_NOISE = {
     "reserviert", "verkauft", "vb", "fixpreis", "np", "wie", "sehr", "gut", "guter",
     "zustand", "wenig", "kaum", "benutzt", "genutzt", "gunstig", "verkaufe", "verkauf",
     "biete", "inkl", "und", "mit", "fur", "der", "die", "das", "eur", "euro", "stk",
-    "neuwertiger", "top", "voll", "funktionsfahig", "originalverpackung",
+    "neuwertiger", "top", "moglich", "controllern", "voll", "funktionsfahig", "originalverpackung",
     "ich", "mein", "meine", "meinen", "zu", "von", "nur", "privat", "privatverkauf",
     "tausch", "inklusive", "ungeoffnet", "versiegelt", "neupreis", "kaufbeleg",
 }

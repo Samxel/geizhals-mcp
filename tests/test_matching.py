@@ -42,7 +42,7 @@ def test_more_ad_prose_is_dropped():
 
 @pytest.mark.parametrize("title, expected", [
     ("iPhone 8 64GB Space Grau", ["iphone", "8", "64gb", "space", "grau"]),
-    ("Xbox Series X mit 2 Controllern", ["xbox", "series", "x", "controllern"]),
+    ("Xbox Series X mit 2 Controllern", ["xbox", "series", "x"]),
     ("iPhone 15 Pro 256GB, Akku 91%", ["iphone", "15", "pro", "256gb"]),
     ("Galaxy S24 6.8 Zoll Akkukapazität bei 87 %", ["galaxy", "s24", "zoll"]),
     ("iPhone13 128 GB", ["iphone", "13", "128gb"]),

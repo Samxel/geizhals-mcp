@@ -185,6 +185,6 @@ async def test_compare_says_shared_specs_once(api, call):
         {"Farbe": "rot"}, {"Farbe": "blau"}]
 
 
-@pytest.mark.parametrize("word, code", [("laptop", "nb"), ("Smartphones", "umtsover"), ("tv", "tvlcd"), ("GPU", "gra16_512")])
+@pytest.mark.parametrize("word, code", [("laptop", "nb"), ("Smartphones", "umtsover"), ("tv", "tvlcd"), ("GPU", "gra16_512"), ("fridge", "hkuehlsch")])
 async def test_everyday_words_find_their_category(call, word, code):
     assert (await call("list_categories", query=word))["categories"][0]["code"] == code

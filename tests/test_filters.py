@@ -53,6 +53,7 @@ async def test_long_value_lists_are_cut_and_misses_say_so(notebooks, call):
 
 async def test_browse_sends_known_filters_and_refuses_unknown_ones(notebooks, call):
     result = await call("browse_category", category="nb", filters=["12_32", "525_ASUS"], price_max=1200)
+    assert not any("currency" in hit or hit.get("available") for hit in result["results"])
     assert result["total"] == 1200
     assert notebooks.sent("categorylist")[-1]["params"]["xf"] == "12_32~525_ASUS"
     with pytest.raises(ToolFailed, match="no filter value 12_99"):

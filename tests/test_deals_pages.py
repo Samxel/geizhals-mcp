@@ -92,4 +92,4 @@ async def test_available_counts_what_the_pages_serve_not_geizhals_total(api, cal
         "total": 6, "pager": {"last_page": 2}, "items_on_page": len(pages[min(payload["params"]["pg"], 2) - 1]),
         "deals": pages[min(payload["params"]["pg"], 2) - 1]}})
     result = await call("get_deals")
-    assert result["total_available"] == result["scanned"] == 3
+    assert result["scanned"] == 3 and "total_available" not in result  # said only if some are missing

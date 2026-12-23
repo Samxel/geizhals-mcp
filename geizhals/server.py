@@ -310,7 +310,8 @@ async def get_product(product_id: int, *, loc: Country = "at",
     """Full detail of one product: live ``best_price``, ``offer_count``,
     cheapest ``shop``, rating, ``image``, ``gtin``, ``variant_count``, the number of
     test reviews with their ``test_score`` out of 100 and the all-time price
-    range (``alltime_*``, not today's price). Without live offers it adds
+    range (``alltime_*``, not today's price, and of ``loc``
+    alone, whatever ``hloc`` adds). Without live offers it adds
     ``last_known_price``, ``last_known_date`` and ``days_since_last_price`` if
     it had any within a year.
 
@@ -508,8 +509,7 @@ async def browse_category(category: str, *, loc: Country = "at",
     from ``list_categories`` or a hit's ``category_code`` instead of guessing.
 
     Hits have the fields of ``search_geizhals`` hits except ``avg_price``,
-    ``manufacturer`` and ``listed_since``. ``price_range`` is the category's
-    real one.
+    ``manufacturer`` and ``listed_since``. ``price_range`` spans the matches.
 
     Args:
         category: Category code, e.g. "gra16_512" for graphics cards.
@@ -558,7 +558,6 @@ async def browse_category(category: str, *, loc: Country = "at",
         missing = [name for name, w in zip(specs, words) if not any(w in categories.fold(n) for n in names)]
         if names and missing:
             note = f"No spec called {', '.join(missing)} here; there are: {', '.join(names)}."
-        hits = [summaries.lean(hit) for hit in hits]
     return {
         # named once here rather than on every hit, which all share it
         "category_code": category,
@@ -570,7 +569,7 @@ async def browse_category(category: str, *, loc: Country = "at",
         "note": note,
         # unlike the search facet, this one is real
         "price_range": data.get("price_range"),
-        "results": hits,
+        "results": [summaries.lean(hit) for hit in hits],
     }
 
 
@@ -737,7 +736,7 @@ async def get_deals(
     matched = len(deals)
     deals = deals[offset:offset + limit]
     return {"count": len(deals), "matched": matched, "scanned": scanned,
-            "total_available": total, "top_deal_count": top_deal_count,
+            "total_available": total if total != scanned else None, "top_deal_count": top_deal_count,
             "next_offset": offset + limit if offset + limit < matched else None,
             "deals": [summaries.deal_out(d) for d in deals]}
 
