@@ -26,8 +26,8 @@ async def test_search_facets_follow_lang(gpu_search, call):
     assert english["results"][0]["category_code"] == "gra16_512"
     english_facets = {c["id"]: c["name"] for c in english["facets"]["categories"]}
     german_facets = {c["id"]: c["name"] for c in german["facets"]["categories"]}
-    assert english_facets["sysnn"] == "Miscellaneous Systems"
-    assert german_facets["sysnn"] == "Diverse Komplettsysteme"
+    assert english_facets["sysnn"] == "Systems / Miscellaneous Systems"
+    assert german_facets["sysnn"] == "Systeme / Diverse Komplettsysteme"
     # not in the shipped tree: keep the API's own label
     assert english_facets["unknown_code"] == "Unbekannt"
 

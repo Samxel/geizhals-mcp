@@ -42,6 +42,12 @@ async def test_day_and_week_granularity_still_work(api, call):
     assert len(weekly["series"]) == 3
 
 
+async def test_a_product_gone_longer_than_the_window_still_has_a_last_price(api, call):
+    api.on("price_history", lambda p: history([100.0, 90.0] if p["params"]["days"] == 365 else [], current_best=None))
+    result = await call("get_price_history", product_id=1)
+    assert (result["points"], result["last_price"], result["last_price_date"]) == (0, 90.0, "2026-09-27")
+
+
 async def test_window_is_snapped_and_the_series_can_be_skipped(api, call):
     api.on("price_history", history([100.0, 90.0], current_best=None))
     result = await call("get_price_history", product_id=1, days=100, include_series=False)

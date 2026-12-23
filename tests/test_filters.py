@@ -9,7 +9,8 @@ pytestmark = pytest.mark.anyio
 
 
 def spec(title, *values, visible=None):
-    return {"id": values[0][0].split("_")[0], "title": title, "type": "enum", "visible": visible,
+    kind = "range_from" if title.endswith(" ab") else "enum"
+    return {"id": values[0][0].split("_")[0], "title": title, "type": kind, "visible": visible,
             "values": [{"id": id, "name": name, "count": count} for id, name, count in values]}
 
 
@@ -56,6 +57,10 @@ async def test_browse_sends_known_filters_and_refuses_unknown_ones(notebooks, ca
     assert notebooks.sent("categorylist")[-1]["params"]["xf"] == "12_32~525_ASUS"
     with pytest.raises(ToolFailed, match="no filter value 12_99"):
         await call("browse_category", category="nb", filters=["12_32", "12_99"])
+    # two limits of one filter get an empty answer from Geizhals, two brands do not
+    with pytest.raises(ToolFailed, match="only one value of RAM ab"):
+        await call("browse_category", category="nb", filters=["12_16", "12_32"])
+    await call("browse_category", category="nb", filters=["525_Acer", "525_ASUS"])
 
 
 async def test_browse_without_filters_asks_once(notebooks, call):

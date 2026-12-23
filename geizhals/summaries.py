@@ -4,7 +4,6 @@ whichever endpoint they came from."""
 import html
 import re
 import textwrap
-import urllib.parse
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -56,7 +55,7 @@ def clean_html(value):
         return value
     text = re.sub(r"<br\s*/?>", " / ", value, flags=re.IGNORECASE)
     text = re.sub(r"<[^>]+>", "", text)
-    text = re.sub(r"\s+", " ", html.unescape(text)).strip()
+    text = re.sub(r"\s+", " ", html.unescape(text).replace("\u200b", "")).strip()
     # spec values carry dates as dd.mm.yyyy on one code path and ISO on another
     match = _DE_DATE_RE.match(text)
     return f"{match[3]}-{match[2]}-{match[1]}" if match else text
@@ -175,12 +174,12 @@ def product(p: dict, site: str = "geizhals.at") -> dict:
         "alltime_price_max": to_float(bp.get("max")),
         "alltime_first_date": iso_date(bp.get("first")),
         "alltime_last_date": iso_date(bp.get("last")),
-        "images": _image_urls(p.get("images")),
+        "image": next(iter(_image_urls(p.get("images"))), None),
         "url": link(site, p.get("gzhid")),
         "test_reviews": len(p.get("test_reviews") or []),
         # 0-100, over the tests that give a score
         "test_score": p.get("average_test_reviews_metascore") or None,
-        "gtin": p.get("gtin") or None,
+        "gtin": (p.get("gtin") or [])[:3] or None,
         # clothing and shoes: the sizes on offer, which a price alarm can be limited to
         "sizes": [s["name"] for s in ((p.get("sizechart") or {}).get("sizes") or [])
                   if isinstance(s, dict) and s.get("name")] or None,
@@ -271,6 +270,12 @@ def deal_out(d: dict) -> dict:
     return {k: v for k, v in d.items() if k != "rank"}
 
 
+def spec_sheet(p: dict) -> dict:
+    """A listed product's specs as ``{German name: value}``."""
+    return {s["prop"]: clean_html(s.get("value")) for s in p.get("description") or []
+            if isinstance(s, dict) and s.get("prop")}
+
+
 def category_hit(p: dict, category: Optional[str] = None, site: str = "geizhals.at") -> dict:
     """Normalize a categorylist product into the same shape ``search_geizhals``
     returns (categorylist ships raw, inconsistent fields otherwise), so code
@@ -296,7 +301,7 @@ def category_hit(p: dict, category: Optional[str] = None, site: str = "geizhals.
     }
 
 
-def compared(p: dict, price_map: dict) -> dict:
+def compared(p: dict, price_map: dict, site: str = "geizhals.at") -> dict:
     """Normalize one product of a comparison: pair properties with cleaned
     spec values, and fill in pricing from ``products_details`` when the
     compare endpoint left it empty (it is not reliable for every id)."""
@@ -316,29 +321,29 @@ def compared(p: dict, price_map: dict) -> dict:
     offers = p.get("offers") or fallback.get("offers")
 
     rating = p.get("rating") or {}
-    share = p.get("share_url")
+    stars = to_float(rating.get("rate_val"))
     # No price and no offers is a real state (discontinued or temporarily
     # unlisted), not missing data -- say so rather than leaving a bare null.
     available = bool(best_price is not None and (offers or 0) > 0)
     return {
         "id": p.get("id"),
-        "name": p.get("name"),
+        "name": clean_html(p.get("name")),
         "manufacturer": p.get("mfc"),
-        "category": p.get("catname"),
+        "category_code": p.get("cat"),
         "best_price": best_price,
         "currency": pricing.get("loc_currency"),
-        "offers": offers,
+        "offer_count": offers,
         "available": available,
-        "rating_stars": to_float(rating.get("rate_val")),
-        "rating_count": rating.get("count"),
-        "url": urllib.parse.unquote(share) if share else None,
+        "rating_stars": round(stars, 1) if stars else None,
+        "rating_count": rating.get("count") or None,
+        "url": link(site, p.get("id")),
         "specs": specs,
     }
 
 
 # A broad query brings 20+ manufacturers and a dozen categories; the largest
 # ones are what a narrower follow-up call picks from.
-FACET_LIMIT = 10
+FACET_LIMIT = 6
 
 
 def largest(facet: Optional[list]) -> list[dict]:

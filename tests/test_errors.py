@@ -24,6 +24,18 @@ async def test_product_ids_must_be_numbers(api, call):
     with pytest.raises(ToolFailed, match="No product with id 123"):
         await call("get_product", product_id="123")
     assert api.sent("query_product")[0]["query"] == "123"
+    api.on("query_product", geizhals.api.UpstreamError("Geizhals rejected it (HTTP 400).", 400))
+    with pytest.raises(ToolFailed, match="No product with id -5"):
+        await call("get_product", product_id=-5)
+    api.on("query_product_ratings", geizhals.api.UpstreamError("Geizhals rejected it (HTTP 404).", 404))
+    with pytest.raises(ToolFailed, match="No product with id 9"):
+        await call("get_product_ratings", product_id=9)
+
+
+async def test_an_unknown_search_category_is_an_error(api, call):
+    api.on("search_product", search_response([]))
+    with pytest.raises(ToolFailed, match="Unknown category code 'blabla'"):
+        await call("search_geizhals", query="rtx", category="blabla")
 
 
 async def test_nothing_searchable_is_an_error(api, call):

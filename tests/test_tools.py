@@ -2,6 +2,8 @@
 
 import pytest
 
+import geizhals.api
+from conftest import ToolFailed
 from samples import category_hit, deal, search_hit, search_response
 
 pytestmark = pytest.mark.anyio
@@ -20,8 +22,7 @@ async def test_search_summarizes_hits_and_facets(api, call):
     assert hit["category_code"] == "gra16_512"
     assert hit["shop"] == "alza.at"
     assert hit["available"] is True
-    assert result["facets"]["categories"] == [{"id": "gra16_512", "name": "PCIe", "count": 82}]
-    assert result["facets"]["price_range"] == {"max": 5999}
+    assert result["facets"]["categories"] == [{"id": "gra16_512", "name": "Graphics Cards / PCIe", "count": 82}]
     assert api.sent("search_product")[0]["params"]["pagesize"] == 5
 
 
@@ -66,6 +67,64 @@ async def test_get_deals_by_category_and_offer_count(api, call):
     for category in ("gra16_512", "Hardware", "grafikkarten"):
         assert [d["id"] for d in (await call("get_deals", category=category))["deals"]] == [3, 2], category
     assert [d["id"] for d in (await call("get_deals", category="Toaster"))["deals"]] == [1]
+    with pytest.raises(ToolFailed, match="No category is called 'blabla'"):
+        await call("get_deals", category="blabla")
+
+
+async def test_a_deal_category_is_not_every_category_below_a_similar_name(api, call):
+    api.on("bestprice_development", {"response": {"deals": [
+        deal(1, percent=-20.0, best=80.0, old=100.0, cat="hdssd"),
+        deal(2, percent=-20.0, best=80.0, old=100.0, cat="hde7s")]}})
+    assert [d["id"] for d in (await call("get_deals", category="ssd"))["deals"]] == [1]
+
+
+async def test_search_and_browse_page_from_any_offset(api, call):
+    def paged(make, key):
+        def respond(payload):
+            size, offset = payload["params"]["pagesize"], payload["params"]["offset"]
+            if offset % size or key == "count" and offset >= 47:
+                raise geizhals.api.UpstreamError("Geizhals rejected it (HTTP 400).", 400)
+            # a search past its end repeats the last page
+            offset = min(offset, 47 // size * size)
+            products = [make(i, f"Card {i}", best=10.0) for i in range(offset, min(offset + size, 47))]
+            return {"response": {key: 47, "products": products}}
+        return respond
+
+    api.on("search_product", paged(search_hit, "total"))
+    api.on("categorylist", paged(category_hit, "count"))
+    for tool, args in (("search_geizhals", {"query": "card"}), ("browse_category", {"category": "gra16_512"})):
+        seen, offset, sizes = [], 0, [7, 20, 3]
+        while offset is not None:
+            page = await call(tool, **args, offset=offset, rows=sizes[len(seen) % 3])
+            seen += [hit["id"] for hit in page["results"]]
+            offset = page.get("next_offset")
+        assert seen == list(range(47)), tool
+    assert (await call("search_geizhals", query="card", offset=60))["results"] == []
+    with pytest.raises(ToolFailed, match="past the last product"):
+        await call("browse_category", category="gra16_512", offset=60)
+
+
+async def test_browse_adds_the_asked_specs(api, call):
+    hit = {**category_hit(5, "ThinkPad", best=900.0), "description": [
+        {"prop": "RAM", "value": "32GB&nbsp;DDR5"}, {"prop": "Display", "value": "14\""}]}
+    api.on("categorylist", {"response": {"count": 1, "products": [hit]}})
+    [found] = (await call("browse_category", category="nb", specs=["ram"]))["results"]
+    assert found["specs"] == {"RAM": "32GB DDR5"}
+    assert api.sent("categorylist")[0]["params"]["omit_description"] == 0
+    assert "RAM, Display" in (await call("browse_category", category="nb", specs=["Farbe"]))["note"]
+
+
+async def test_compare_lists_unknown_ids_apart(api, call):
+    api.on("compare_products", {"response": [
+        {"id": 9, "name": None, "catname": False, "cat": None, "properties": ["RAM"], "propvalues": [""]},
+        {"id": 5, "name": "ThinkPad,  32GB", "cat": "nb", "price_raw": 900.0, "offers": 2, "properties": ["RAM"],
+         "propvalues": ["32\u200bGB"], "rating": {"rate_val": "4.8333", "count": 6}}]})
+    api.on("products_details", {"response": {}})
+    result = await call("compare_products", product_ids=[9, 5])
+    assert result["not_found"] == [9]
+    [product] = result["products"]
+    assert (product["name"], product["specs"], product["rating_stars"]) == ("ThinkPad, 32GB", {"RAM": "32GB"}, 4.8)
+    assert product["url"] == "https://geizhals.at/a5.html"
 
 
 async def test_browse_category_normalizes_hits(api, call):
@@ -77,7 +136,7 @@ async def test_browse_category_normalizes_hits(api, call):
     hit = result["results"][0]
     assert hit["best_price"] == 467.0
     assert result["category"] == ["Home & Living", "Washing & Drying", "Washing Machines"]
-    assert (result["category_code"], hit["category_code"]) == ("hwaschf", "hwaschf")
+    assert result["category_code"] == "hwaschf"
     assert result["price_range"] == {"min": 20.0, "max": 599.99}
     # what matches the bounds, not the whole category
     assert result["total"] == 640

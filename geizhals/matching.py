@@ -10,7 +10,9 @@ from geizhals.categories import CATEGORY_PATH, fold
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
 # Ad titles fuse the series and the model number ("RTX5070", "GTX1080Ti"); Geizhals
 # always spaces them. Split those so the two sides are comparable.
-_FUSED_RE = re.compile(r"^([a-z]{2,4})(\d{3,5})([a-z]{0,3})$")
+_FUSED_RE = re.compile(r"^([a-z]{2,4}(?=\d{3})|[a-z]{5,})(\d{1,5})([a-z]{0,3})$")
+# Geizhals writes "128GB", ads as often "128 GB"
+_SPACED_UNIT_RE = re.compile(r"\b(\d+)\s+(gb|tb|mb|mm|hz)\b")
 # What tells two generations apart: "5070", but also "M2" and "S24".
 _MODEL_NUMBER_RE = re.compile(r"^[a-z]?\d+$")
 # Numbers that are not part of a model's name: battery health ("Akku 91%"),
@@ -61,7 +63,7 @@ def title_tokens(text: str) -> list[str]:
     fused series+number tokens split apart."""
     out = []
     previous = ""
-    for token in _TOKEN_RE.findall(_ASIDE_RE.sub(" ", fold(text or ""))):
+    for token in _TOKEN_RE.findall(_SPACED_UNIT_RE.sub(r"\1\2", _ASIDE_RE.sub(" ", fold(text or "")))):
         before, previous = previous, token
         if token in _AD_NOISE or (len(token) < 2 and not _is_model_suffix(token, before)):
             continue

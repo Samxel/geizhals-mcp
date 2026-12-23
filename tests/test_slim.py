@@ -18,7 +18,7 @@ async def test_search_hits_drop_duplicated_and_bulky_fields(api, call):
         assert field not in hit
     assert hit["listed_since"] == "2025-01-07"
     counts = [m["count"] for m in result["facets"]["manufacturers"]]
-    assert counts == list(range(22, 12, -1))
+    assert counts == list(range(22, 16, -1))
 
 
 async def test_deals_link_the_product_page_not_the_shop_redirect(api, call):
@@ -45,7 +45,7 @@ async def test_hits_carry_a_short_link_and_no_category_path(api, call):
     for hit in [(await call("browse_category", category="hwaschf"))["results"][0],
                 (await call("search_geizhals", query="bosch"))["results"][0]]:
         assert hit["url"] == f"https://geizhals.at/a{hit['id']}.html"
-        assert "category" not in hit and hit["category_code"]
+        assert "category" not in hit
 
 
 async def test_ratings_are_aggregates_ordered_by_star(api, call):

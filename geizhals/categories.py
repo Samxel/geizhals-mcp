@@ -104,12 +104,21 @@ def search_filters(filters: list[dict], query: str) -> list[dict]:
     return [f for _, f in sorted(found, key=lambda entry: entry[0])]
 
 
-def in_category(code: Optional[str], label: Optional[str], wanted: str) -> bool:
-    """Whether a product of category `code` (with the API's own path `label`)
-    falls under `wanted`: that exact code, or a name anywhere in its English or
-    German path, so a top level such as "Hardware" (which has no code) works."""
-    if code and code == wanted.strip():
-        return True
+def codes_for(wanted: str) -> set[str]:
+    """The category codes `wanted` stands for: that exact code, or else the
+    categories with that English or German name at any level (a top level such
+    as "Hardware" has no code), or else those whose own name contains it. "ssd"
+    is thus not every category below "Hard Drives & SSDs"."""
+    if wanted.strip() in CATEGORY_PATH["en"]:
+        return {wanted.strip()}
     q = _norm(wanted)
-    paths = [label or ""] + [" / ".join(CATEGORY_PATH[lang].get(code or "", [])) for lang in ("en", "de")]
-    return bool(q) and any(q in _norm(p) for p in paths)
+    named: set = set()
+    containing: set = set()
+    for paths in CATEGORY_PATH.values() if q else ():
+        for code, path in paths.items():
+            labels = [_norm(label) for label in path]
+            if q in labels:
+                named.add(code)
+            elif q in labels[-1]:
+                containing.add(code)
+    return named or containing

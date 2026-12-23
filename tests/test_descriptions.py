@@ -29,7 +29,7 @@ async def test_tool_listing_stays_small():
     # create_price_alarm added ~1k on top of ~13.6k; titles and null branches
     # leaving the schemas took ~2.3k off again; the spec filters added ~0.9k
     # and the reviews, tests and offer ranking ~0.7k
-    assert sum(sizes.values()) < 14_500, sizes
+    assert sum(sizes.values()) < 14_800, sizes
     assert max(sizes.values()) < 2_500, sizes
 
 

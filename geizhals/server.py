@@ -38,9 +38,14 @@ get_category_filters, then browse_category with filters.
 compare_products.
 - current price drops: get_deals.
 
-Shared parameters: loc is the country site, "at" (default) or "de". hloc lists \
-the shop countries to include and defaults to [loc]. lang ("en" or "de") sets \
-the language of category names.
+Shared parameters, where a tool has them: loc is the country site, "at" \
+(default) or "de". hloc lists the shop countries to include and defaults to \
+[loc]. lang ("en" or "de") sets the language of category names. Page on with \
+the next_offset a result returns.
+
+best_price is without shipping; only get_product's offers have it. A hit \
+without category_code is a single shop's own listing, whose id the other tools \
+do not know.
 
 id is one product. variant_id is shared by all sibling variants of a product \
 (the OC and non-OC version of a card), so group by it but never deduplicate by \
@@ -162,6 +167,33 @@ MAX_FILTERS = 6
 MAX_FILTER_VALUES = 30
 
 
+def _check_offset(offset: int) -> None:
+    if offset < 0:
+        raise ToolError(f"offset must not be negative (got {offset}).")
+
+
+def _next_offset(offset: int, rows: int, total: Optional[int]) -> Optional[int]:
+    return offset + rows if offset + rows < min(total or 0, api.MAX_HITS) else None
+
+
+def _no_product(product_id: int) -> ToolError:
+    return ToolError(f"No product with id {product_id}.")
+
+
+async def _raw_product(product_id: int, params: dict) -> dict:
+    """The query_product record of one id, or an error that names the id."""
+    try:
+        found = (await api.post("query_product", {"query": str(product_id), "type": "id", "params": params})
+                 ).get("response") or []
+    except api.UpstreamError as exc:
+        if exc.status != 400:
+            raise
+        raise _no_product(product_id) from exc
+    if not found:
+        raise _no_product(product_id)
+    return found[0]
+
+
 def _cap(value: int, name: str) -> int:
     """`value` clamped to 1..MAX_ROWS, for a tool's row count / limit."""
     if value < 1:
@@ -188,50 +220,63 @@ async def search_geizhals(
     """Search products by keyword, e.g. "iphone 15" or "rtx 4070". Start here
     unless you already have a product id or a category code.
 
-    Returns ``{total, results, facets}``. Each hit carries its live
+    Returns ``{total, next_offset, results, facets}``. Each hit carries its live
     ``best_price``, ``avg_price``, ``offer_count``, cheapest ``shop``, rating and
     ``available``, so "what does X cost" needs no second call. A hit with
     ``available: false`` adds ``alltime_price_min`` / ``alltime_price_max`` /
     ``alltime_last_date``. Geizhals caps ``total`` at 1000.
 
-    ``facets`` lists the largest categories and manufacturers of the whole
-    result set with counts, to narrow a follow-up call with ``category`` or
-    ``manufacturer``. ``facets.price_range`` has no ``min`` because Geizhals
-    reports that floor as 0 whatever the hits cost.
+    ``facets``, on the first page, lists the largest categories and
+    manufacturers of the whole result set with counts, to narrow a follow-up
+    call with ``category`` or ``manufacturer``.
 
     Args:
         query: Free-text search term or an EAN.
         category: Category code to restrict to.
         manufacturer: Manufacturer id from ``facets.manufacturers``.
         sort: "" (relevance, default), "p" (cheapest first) or "-p" (most
-            expensive first). A price sort also drops products without a live
-            price from ``results`` and ``total``.
+            expensive first). A price sort drops products without a live
+            price, and cheap accessories lead it unless ``category`` is set.
         rows: Results per page, at most 50. Default 5.
         offset: Paging offset. Default 0.
     """
     rows = _cap(rows, "rows")
-    data = await api.search_products(query, loc=loc, hloc=hloc, lang=lang, category=category,
-                                  manufacturer=manufacturer, sort=sort, rows=rows, offset=offset)
+    _check_offset(offset)
+    ask = functools.partial(api.search_products, query, loc=loc, hloc=hloc, lang=lang, category=category,
+                            manufacturer=manufacturer)
+    data, plain = await asyncio.gather(
+        api.window(functools.partial(ask, sort=sort), rows=rows, offset=offset, total_key="total"),
+        ask(rows=1) if sort else _nothing())
+    note = None
+    # with no live price among the hits, a price sort falls back to matching
+    # almost anything: 37 sold-out graphics cards turn into 995 ink cartridges
+    if plain and (data.get("total") or 0) > (plain.get("total") or 0):
+        data = await api.window(ask, rows=rows, offset=offset, total_key="total")
+        note = "Nothing that matches has a live price, so these are sorted by relevance."
+    if category and not data.get("total") and category not in CATEGORY_PATH["en"]:
+        raise ToolError(f"Unknown category code '{category}'; look it up with list_categories.")
     # every list below can come back as an explicit null (no hits, uncategorised
     # hits, no facets), so `or []` rather than a dict default
     facets = data.get("facet_aggregates") or {}
-    # Geizhals reports the facet's price floor as 0 whatever the hits cost, so
-    # null it rather than pass off a meaningless number as the cheapest hit.
-    price_range = facets.get("price_range") or {}
-    price_range = {"min": price_range.get("min") or None, "max": price_range.get("max") or None}
     return {
         "total": data.get("total"),
-        "results": [summaries.search_hit(p, summaries.site_for(loc)) for p in (data.get("products") or [])[:rows]],
-        "facets": {
+        "next_offset": _next_offset(offset, rows, data.get("total")),
+        "note": note,
+        "results": [summaries.search_hit(p, summaries.site_for(loc)) for p in data["products"]],
+        "facets": None if offset else {
             "categories": [{"id": c.get("id"),
-                            "name": (CATEGORY_PATH[lang].get(c.get("id") or "") or [c.get("name")])[-1],
+                            # a leaf alone ("PCIe") does not say what it is
+                            "name": " / ".join((CATEGORY_PATH[lang].get(c.get("id") or "") or [c.get("name")])[-2:]),
                             "count": c.get("count")}
                            for c in summaries.largest(facets.get("categories"))],
             "manufacturers": [{"id": m.get("id"), "name": m.get("name"), "count": m.get("count")}
                               for m in summaries.largest(facets.get("manufacturer"))],
-            "price_range": price_range,
         },
     }
+
+
+async def _nothing() -> None:
+    return None
 
 
 async def _last_known_price(product_id: int, loc: str) -> dict:
@@ -257,10 +302,10 @@ async def _last_known_price(product_id: int, loc: str) -> dict:
 @_tool
 async def get_product(product_id: int, *, loc: Country = "at",
                       hloc: Optional[list[Country]] = None,
-                      lang: Literal["en", "de"] = "en", n_offers: int = 5,
+                      lang: Literal["en", "de"] = "en", n_offers: int = 3,
                       offer_sort: Literal["price", "total"] = "price", tests: int = 0) -> dict:
     """Full detail of one product: live ``best_price``, ``offer_count``,
-    cheapest ``shop``, rating, images, ``gtin``, ``variant_count``, the number of
+    cheapest ``shop``, rating, ``image``, ``gtin``, ``variant_count``, the number of
     test reviews with their ``test_score`` out of 100 and the all-time price
     range (``alltime_*``, not today's price). Without live offers it adds
     ``last_known_price``, ``last_known_date`` and ``days_since_last_price``.
@@ -272,7 +317,7 @@ async def get_product(product_id: int, *, loc: Country = "at",
 
     Args:
         product_id: The Geizhals product id, e.g. a search hit's ``id``.
-        n_offers: Shop offers to list, cheapest first, at most 20. Default 5.
+        n_offers: Shop offers to list, cheapest first, at most 20. Default 3.
         offer_sort: "total" ranks them with shipping, which can change the
             winner; pickup-only shops then come last.
         tests: Magazine tests to include with score, abstract and link, at
@@ -280,26 +325,18 @@ async def get_product(product_id: int, *, loc: Country = "at",
     """
     n_offers = min(_cap(n_offers, "n_offers"), MAX_OFFERS)
     by_total = offer_sort == "total"
-    payload = {
-        "query": str(product_id),
-        "type": "id",
-        # Geizhals ranks by price alone, so ranking by total needs every offer
-        "params": api.params(loc, hloc, lang=lang, n_offers=ALL_OFFERS if by_total else n_offers,
-                          add_ratings=1, merchant_details=1,
-                          bestprice_extrema=True, review_details=1, test_reviews=True,
-                          image_size="n"),
-    }
-    response = (await api.post("query_product", payload)).get("response") or []
-    if not response:
-        raise ToolError(f"No product with id {product_id}.")
-    product = summaries.product(response[0], summaries.site_for(loc))
-    offers = [summaries.offer(o, loc) for o in response[0].get("offers") or [] if isinstance(o, dict)]
+    # Geizhals ranks by price alone, so ranking by total needs every offer
+    raw = await _raw_product(product_id, api.params(
+        loc, hloc, lang=lang, n_offers=ALL_OFFERS if by_total else n_offers, add_ratings=1, merchant_details=1,
+        bestprice_extrema=True, review_details=1, test_reviews=True, image_size="n"))
+    product = summaries.product(raw, summaries.site_for(loc))
+    offers = [summaries.offer(o, loc) for o in raw.get("offers") or [] if isinstance(o, dict)]
     if by_total:
         offers.sort(key=lambda o: o["total"] if o["total"] is not None else float("inf"))
     product["offers"] = offers[:n_offers]
     if tests > 0:
         product["tests"] = [summaries.test_report(t) for t in
-                            (response[0].get("test_reviews") or [])[:min(tests, MAX_TESTS)]]
+                            (raw.get("test_reviews") or [])[:min(tests, MAX_TESTS)]]
     if not product["available"]:
         product.update(await _last_known_price(product_id, loc))
     return product
@@ -353,9 +390,8 @@ async def get_price_history(product_id: int, *, days: int = 31,
         if exc.status != 400:
             raise
         raise api.UpstreamError(
-            f"{exc} Product {product_id} most likely has no Geizhals price history -- "
-            f"uncategorised marketplace listings (a single shop's feed, no category_code "
-            f"on the search hit) are not price-tracked.", exc.status
+            f"No product with id {product_id}, or it has no Geizhals price history, like any single "
+            f"shop's own listing (no category_code on the search hit).", exc.status
         ) from exc
     meta = data.get("meta") or {}
     points = [[summaries.iso_date(p[0]), summaries.to_float(p[1])] for p in (data.get("response") or [])
@@ -387,6 +423,11 @@ async def get_price_history(product_id: int, *, days: int = 31,
         "alltime_first_date": summaries.iso_date(meta.get("first_ts")),
         "alltime_last_date": summaries.iso_date(meta.get("last_ts")),
     }
+    if not points:
+        # gone for longer than the window: still say when and at what price
+        last = await _last_known_price(product_id, loc)
+        result.update({"last_price": last.get("last_known_price"), "last_price_date": last.get("last_known_date"),
+                       "days_since_last_price": last.get("days_since_last_price")})
     if include_series:
         result["series"] = {"change": _changes, "day": list, "week": _weekly}[granularity](points)
     return result
@@ -396,7 +437,8 @@ async def get_price_history(product_id: int, *, days: int = 31,
 async def get_product_ratings(product_id: int, *, loc: Country = "at", reviews: int = 0,
                               max_stars: Optional[int] = None) -> dict:
     """User ratings of one product: ``average``, ``total`` and the count
-    per star, plus a ``reviews_url``. Review texts only come with ``reviews``.
+    per star, plus a ``reviews_url``. Review texts only come with ``reviews``;
+    some are about the shop, not the product.
 
     Args:
         product_id: The Geizhals product id.
@@ -413,7 +455,12 @@ async def get_product_ratings(product_id: int, *, loc: Country = "at", reviews: 
         "pagesize": api.page_size(100 if reviews and max_stars else reviews),
         "sort": "latest", "params": {"comments": True},
     }
-    data = await api.post("query_product_ratings", payload)
+    try:
+        data = await api.post("query_product_ratings", payload)
+    except api.UpstreamError as exc:
+        if exc.status != 404:
+            raise
+        raise _no_product(product_id) from exc
     per_star = data.get("per_star_rating_count") or {}
     # total_star_ratings is sometimes 0 even when per_star holds the real
     # counts, so fall back to summing them.
@@ -442,6 +489,7 @@ async def browse_category(category: str, *, loc: Country = "at",
                           lang: Literal["en", "de"] = "en", sort: CategorySort = "t",
                           price_min: Optional[float] = None, price_max: Optional[float] = None,
                           filters: Optional[list[str]] = None,
+                          specs: Optional[list[str]] = None,
                           rows: int = 10, offset: int = 0) -> dict:
     """List the products of one category, for when the user names a
     product type ("washing machines") rather than a product. Take the code
@@ -457,23 +505,44 @@ async def browse_category(category: str, *, loc: Country = "at",
             expensive first), "n" (newest listings) or "bew" (best rated).
         price_min / price_max: Optional bounds on the best price.
         filters: Value ids from ``get_category_filters``. Values of one filter
-            are alternatives, different filters must all apply.
+            are alternatives, different filters must all apply; of an "ab" or
+            "bis" filter pass only one.
+        specs: German spec names to add to each hit, e.g. ["RAM", "Display"],
+            instead of a ``compare_products`` call.
         rows: Results per page, at most 50. Default 10.
         offset: Paging offset. Default 0.
     """
     rows = _cap(rows, "rows")
     if price_min is not None and price_max is not None and price_min > price_max:
         raise ToolError(f"price_min ({price_min}) is above price_max ({price_max}); swap them.")
+    if min(price_min or 0, price_max or 0) < 0:
+        raise ToolError("price_min and price_max must not be negative.")
+    _check_offset(offset)
     if filters:
-        known = {v.get("id") for f in await api.category_filters(category, loc) for v in f.get("values") or []}
-        unknown = [f for f in filters if f not in known]
+        owner = {v.get("id"): f for f in await api.category_filters(category, loc) for v in f.get("values") or []}
+        unknown = [f for f in filters if f not in owner]
         if unknown:
             raise ToolError(f"'{category}' has no filter value {', '.join(unknown)}; take the ids "
                             f"from get_category_filters.")
-    data = await api.category_products(category, loc=loc, hloc=hloc, lang=lang, sort=sort,
-                                       price_min=price_min, price_max=price_max, filters=filters,
-                                       rows=rows, offset=offset)
-    products = data.get("productlist") or data.get("products") or []
+        ranges = [owner[f]["title"] for f in dict.fromkeys(filters) if str(owner[f].get("type")).startswith("range")]
+        doubled = {title for title in ranges if ranges.count(title) > 1}
+        if doubled:
+            # Geizhals quietly answers these with nothing
+            raise ToolError(f"Pass only one value of {', '.join(sorted(doubled))}: it is a limit, not a choice.")
+    data = await api.window(functools.partial(
+        api.category_products, category, loc=loc, hloc=hloc, lang=lang, sort=sort, price_min=price_min,
+        price_max=price_max, filters=filters, specs=bool(specs)), rows=rows, offset=offset, total_key="count")
+    products = [p for p in data["products"] if isinstance(p, dict)]
+    hits = [summaries.category_hit(p, None, summaries.site_for(loc)) for p in products]
+    note = None
+    if specs:
+        words = [categories.fold(name) for name in specs]
+        sheets = [summaries.spec_sheet(p) for p in products]
+        for hit, sheet in zip(hits, sheets):
+            hit["specs"] = {k: v for k, v in sheet.items() if any(w in categories.fold(k) for w in words)} or None
+        names = dict.fromkeys(name for sheet in sheets for name in sheet)
+        if names and not any(hit["specs"] for hit in hits):
+            note = f"No such spec here; there are: {', '.join(names)}."
     return {
         # named once here rather than on every hit, which all share it
         "category_code": category,
@@ -481,10 +550,11 @@ async def browse_category(category: str, *, loc: Country = "at",
         # total is the size of the category, whatever the bounds; count is what
         # matches them and has an offer, which is also as far as offset pages
         "total": data.get("count"),
+        "next_offset": _next_offset(offset, rows, data.get("count")),
+        "note": note,
         # unlike the search facet, this one is real
         "price_range": data.get("price_range"),
-        "results": [summaries.category_hit(p, category, summaries.site_for(loc))
-                    for p in products[:rows] if isinstance(p, dict)],
+        "results": hits,
     }
 
 
@@ -520,7 +590,8 @@ async def compare_products(product_ids: list[int], *, loc: Country = "at") -> di
     """Compare products side by side. Each one gets a ``specs`` map with
     German labels and values, HTML stripped and dates as ISO; specs that do
     not apply to a product are left out instead of showing up empty. A product
-    without live offers gets ``last_known_price`` and ``last_known_date``.
+    without live offers gets ``last_known_price`` and ``last_known_date``; ids
+    that do not exist are listed in ``not_found``.
 
     Args:
         product_ids: 1 to 10 Geizhals product ids.
@@ -557,14 +628,18 @@ async def compare_products(product_ids: list[int], *, loc: Country = "at") -> di
     except Exception:
         logger.warning("products_details pricing backfill failed for compare_products", exc_info=True)
 
-    compared = [summaries.compared(p, price_map) for p in products]
+    # an unknown id comes back as an empty product rather than not at all
+    compared = [summaries.compared(p, price_map, summaries.site_for(loc)) for p in products if p.get("name")]
+    not_found = [i for i in dict.fromkeys(product_ids) if i not in {p["id"] for p in compared}]
+    if not compared:
+        raise ToolError(f"No product with id {', '.join(map(str, not_found))}.")
     # a product with no live offers is exactly the EOL case a used-market
     # comparison cares about -- give it its last known price instead of a null
     unavailable = [p for p in compared if not p["available"] and p.get("id")]
     for product, last in zip(unavailable, await asyncio.gather(
             *(_last_known_price(p["id"], loc) for p in unavailable))):
         product.update(last)
-    return {"products": compared}
+    return {"products": compared, "not_found": not_found or None}
 
 
 @_tool
@@ -585,7 +660,7 @@ async def get_deals(
     ``change_percent`` (negative means cheaper), ``change_amount``,
     ``old_price``, ``best_price`` and the ``alltime_best`` / ``top_deal`` flags.
 
-    Every current drop (about two thousand) is scanned, then filtered and
+    Every current drop (about a thousand) is scanned, then filtered and
     sorted here. ``scanned`` is how many that were, ``matched`` how many passed
     the filters and ``top_deal_count`` how many of all drops are top deals.
     While more matches are left, ``next_offset`` says where the next page starts.
@@ -598,14 +673,16 @@ async def get_deals(
         min_offer_count: Keep deals offered by at least this many shops. A
             drop at one or two shops is often a pricing error or a single
             shop's stock clearance; 3 or more filters most of that out.
-        category: A category code ("gra16_512") or a name anywhere in the
-            category path, English or German ("Hardware", "Grafikkarten").
+        category: A category code ("gra16_512") or a category name, English
+            or German ("Hardware", "Grafikkarten"), with all below it.
         limit: Deals to return, at most 50. Default 10.
         offset: Skip this many matches, to page on. Default 0.
     """
     limit = _cap(limit, "limit")
-    if offset < 0:
-        raise ToolError(f"offset must not be negative (got {offset}).")
+    _check_offset(offset)
+    codes = categories.codes_for(category) if category else set()
+    if category and not codes:
+        raise ToolError(f"No category is called '{category}'; look it up with list_categories.")
     raw, total = await api.all_deals(api.params(loc, hloc, lang=lang, limit=api.DEALS_PAGE_SIZE,
                                                 price_range=1))
     deals = [summaries.deal(d, summaries.site_for(loc)) for d in raw]
@@ -620,7 +697,7 @@ async def get_deals(
     if min_offer_count is not None:
         deals = [d for d in deals if (d.get("offer_count") or 0) >= min_offer_count]
     if category:
-        deals = [d for d in deals if categories.in_category(d.get("category_code"), d.get("category"), category)]
+        deals = [d for d in deals if d.get("category_code") in codes]
 
     if sort == "percent":
         deals.sort(key=lambda d: d["change_percent"] if d["change_percent"] is not None else 0)
@@ -714,6 +791,9 @@ async def get_model_price_range(
     elif variants and not prices:
         notes.append(f"All {len(variants)} variants are out of stock; get_product on one gives its "
                      f"last known price.")
+    elif len(prices) < min(3, len(variants)):
+        notes.append(f"Only {len(prices)} of {len(variants)} variants are on sale, so these prices say "
+                     f"little about the model.")
     if notes:
         result["note"] = " ".join(notes)
     return result
@@ -733,10 +813,10 @@ async def match_geizhals(
     are dropped first.
 
     Candidates are sorted by ``confidence``, a 0-1 token-overlap heuristic:
-    0.8 and up is a safe match, 0.5 to 0.8 needs a look at the name, anything
+    0.8 and up is a safe match unless a ``note`` says that the top candidates
+    are too close to tell apart, 0.5 to 0.8 needs a look at the name, anything
     lower is a guess. Model-number and variant mismatches ("4070" vs "4070
-    Ti") and marketplace listings without a category score low. A ``note``
-    says when the top candidates are too close to tell apart.
+    Ti") score low.
 
     Args:
         title: The ad title as written.
@@ -762,7 +842,9 @@ async def match_geizhals(
                                     **{k: v for k, v in hit.items() if k in matching.CANDIDATE_FIELDS}}
         if any(c["confidence"] >= 0.5 for c in found.values()):
             break
-    candidates = list(found.values())
+    # a shop's own listing has an id no other tool takes, so it only stands in
+    # when there is nothing else
+    candidates = [c for c in found.values() if c["category_code"]] or list(found.values())
     candidates.sort(key=lambda c: (-c["confidence"], c["best_price"] is None))
     result = {"query": query, "count": len(candidates), "candidates": candidates[:limit]}
     if not candidates:
@@ -820,11 +902,8 @@ async def create_price_alarm(
     if price_limit <= 0:
         raise ToolError(f"price_limit must be above 0 (got {price_limit}).")
     # Geizhals accepts alarms on ids that do not exist, so look the product up first.
-    payload = {"query": str(product_id), "type": "id", "params": api.params(loc, None, n_offers=1)}
-    response = (await api.post("query_product", payload)).get("response") or []
-    if not response:
-        raise ToolError(f"No product with id {product_id}.")
-    product = summaries.product(response[0], summaries.site_for(loc))
+    product = summaries.product(await _raw_product(product_id, api.params(loc, None, n_offers=1)),
+                                summaries.site_for(loc))
     if sizes:
         offered = product.get("sizes") or []
         unknown = [size for size in sizes if size not in offered]

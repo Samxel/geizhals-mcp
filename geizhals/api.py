@@ -195,6 +195,36 @@ def page_size(rows: int) -> int:
     return next((s for s in PAGE_SIZES if s >= rows), PAGE_SIZES[-1])
 
 
+# Geizhals serves no search past this hit, whatever it counts.
+MAX_HITS = 1000
+
+
+async def window(fetch, *, rows: int, offset: int, total_key: str) -> dict:
+    """The answer of ``fetch(rows=, offset=)`` with exactly the ``rows`` products
+    from ``offset`` on. Geizhals only takes offsets that are a multiple of the
+    page size, so an odd one is cut out of the one or two pages it lies in."""
+    size = page_size(rows)
+    start = offset // size * size
+    starts = [start] + ([start + size] if offset + rows > start + size else [])
+
+    async def page(at: int) -> dict:
+        try:
+            return await fetch(rows=size, offset=at)
+        except UpstreamError as exc:
+            # a listing answers a page past its end with a 400, a search repeats
+            # its last page
+            if exc.status != 400 or at == 0:
+                raise
+            return {}
+
+    pages = await asyncio.gather(*(page(at) for at in starts))
+    if offset and not pages[0]:
+        raise UpstreamError(f"There is nothing at offset {offset}: it is past the last product.")
+    products = [p for data in pages for p in (data.get("productlist") or data.get("products") or [])]
+    left = max((pages[0].get(total_key) or offset + rows) - offset, 0)
+    return {**pages[0], "products": products[offset - start:][:min(rows, left)]}
+
+
 async def search_products(query: str, *, loc: str, hloc, lang: str, category=None,
                           manufacturer=None, sort: str = "", rows: int = 10,
                           offset: int = 0) -> dict:
@@ -224,21 +254,21 @@ _filters_cache: dict[tuple[str, str], tuple[float, list[dict]]] = {}
 
 async def category_products(category: str, *, loc: str, hloc=None, lang: str = "en", sort: str = "t",
                             price_min=None, price_max=None, filters=None, rows: int = 1,
-                            offset: int = 0) -> dict:
+                            offset: int = 0, specs: bool = False) -> dict:
     """Raw category listing. Geizhals ignores an unknown `filters` id instead of
     rejecting it, so check them against category_filters first."""
     payload = {
         "category": category,
         "params": params(loc, hloc, lang=lang, offset=offset, pagesize=page_size(rows), sort=sort,
                          deals_as_array=1, add_metadata=True, asd=False, price_range=1,
-                         bpmin=price_min or 0.0, bpmax=price_max or 250000.0,
+                         bpmin=price_min or 0.0, bpmax=250000.0 if price_max is None else price_max,
                          reverse_order=0, t="alle", v="e", vl=loc, xf="~".join(filters or []), asuch="",
-                         hide_deals=0, omit_description=1, allow_other_hloc=1, new_filters=0),
+                         hide_deals=0, omit_description=int(not specs), allow_other_hloc=1, new_filters=0),
     }
     try:
         return (await post("categorylist", payload)).get("response") or {}
     except UpstreamError as exc:
-        if exc.status != 400:
+        if exc.status != 400 or offset:
             raise
         raise UpstreamError(
             f"{exc} '{category}' is probably not a valid category code -- use "

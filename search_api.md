@@ -48,7 +48,7 @@ Most methods take a `params` object with:
 | `loc` | pricing site / country (`at`, `de`, `eu`, `uk`, `pl`; see [Sites](#sites)) |
 | `hloc` | list of shop countries to include |
 | `lang` | response language (`en`, `de`) |
-| `pagesize` / `offset` | paging. `pagesize` is validated against a fixed set (1, 5, 10, 30, 100, 300, 1000); any other value returns 400 |
+| `pagesize` / `offset` | paging. `pagesize` is validated against a fixed set (1, 5, 10, 30, 100, 300, 1000); any other value returns 400, and so does an `offset` that is no multiple of it |
 | `n_offers` | how many offers to include per product |
 
 ## Methods
@@ -120,7 +120,15 @@ just an e-mail address:
   a full read comes out 2-5% short of `total`; `get_deals` counts the pages.
 - `categorylist`'s `total` is the size of the category, whatever the price
   bounds or filters; `count` is what matches them and has an offer. `offset`
-  pages up to `count`, beyond it the answer is a 400.
+  pages up to `count`, beyond it the answer is a 400. `omit_description=0` adds
+  each product's spec sheet as `description[{prop, value}]`.
+- `search_product` repeats its last page for an `offset` past the end or past
+  1000. With a price sort and no hit that has a price, it falls back to
+  matching almost anything: `total` then exceeds that of the same search
+  without a sort.
+- Two values of one `range_from` / `range_to` filter match nothing; several of
+  an `enum` or `substring` filter are alternatives.
+- `compare_products` answers an unknown id with an empty product.
 - `query_product`'s `test_reviews[]` has `title`, `abstract`, `url`, `ctime` and,
   when the test gives a score, a 0-100 `metascore`;
   `average_test_reviews_metascore` is their average. Titles carry HTML

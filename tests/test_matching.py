@@ -18,10 +18,20 @@ async def test_marketplace_prebuilts_do_not_pass_as_the_card(api, call):
                    best=864.9, offers=18),
     ]))
     result = await call("match_geizhals", title="Gigabyte RTX 5070 Windforce OC 12GB NEU OVP mit Rechnung")
-    first, second = result["candidates"]
-    assert first["id"] == 3381918 and first["confidence"] > 0.9
-    # still listed, but well under the "safe match" line of 0.8
-    assert second["id"] == 6773734585 and second["confidence"] < 0.6
+    # no other tool takes the id of a shop's own listing
+    [card] = result["candidates"]
+    assert card["id"] == 3381918 and card["confidence"] > 0.9
+    api.on("search_product", search_response([search_hit(6773734585, PREBUILT, best=2449.0, offers=1, cat=None)]))
+    [prebuilt] = (await call("match_geizhals", title="Gigabyte RTX 5070 Windforce OC 12GB"))["candidates"]
+    assert prebuilt["confidence"] < 0.6
+
+
+async def test_a_model_with_hardly_any_offers_says_so(api, call):
+    api.on("search_product", search_response(
+        [search_hit(1, "Apple iPhone 13 128GB blau", best=399.0, offers=1, cat="umtsover")]
+        + [search_hit(i, "Apple iPhone 13 256GB rot", cat="umtsover") for i in range(2, 9)]))
+    result = await call("get_model_price_range", model="iPhone 13", category="umtsover")
+    assert "Only 1 of 8 variants" in result["note"]
 
 
 def test_more_ad_prose_is_dropped():
@@ -35,6 +45,7 @@ def test_more_ad_prose_is_dropped():
     ("Xbox Series X mit 2 Controllern", ["xbox", "series", "x", "controllern"]),
     ("iPhone 15 Pro 256GB, Akku 91%", ["iphone", "15", "pro", "256gb"]),
     ("Galaxy S24 6.8 Zoll Akkukapazität bei 87 %", ["galaxy", "s24", "zoll"]),
+    ("iPhone13 128 GB", ["iphone", "13", "128gb"]),
     ("Zotac RTX5070Ti Trinity", ["zotac", "rtx", "5070", "ti", "trinity"]),
 ])
 def test_only_model_numbers_survive_in_a_title(title, expected):

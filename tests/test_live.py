@@ -35,7 +35,7 @@ async def test_search_is_signed_and_priced(call):
 
 
 async def test_product_history_and_ratings(call):
-    product = await call("get_product", product_id=PRODUCT_ID)
+    product = await call("get_product", product_id=PRODUCT_ID, n_offers=5)
     assert product["name"].startswith("AMD Ryzen 7 7800X3D")
     assert product["gtin"]
     offers = product["offers"]
@@ -82,6 +82,20 @@ async def test_browse_compare_and_deals(call):
     assert deals["scanned"] > 300
     more = await call("get_deals", limit=5, offset=deals["next_offset"])
     assert not {d["id"] for d in more["deals"]} & {d["id"] for d in deals["deals"]}
+
+
+async def test_pages_from_odd_offsets_line_up(call):
+    whole = [h["id"] for h in (await call("search_geizhals", query="rtx 4070", rows=30))["results"]]
+    part = [h["id"] for h in (await call("search_geizhals", query="rtx 4070", rows=20, offset=7))["results"]]
+    # Geizhals shuffles equally relevant hits between two calls
+    assert part[:10] == whole[7:17] and len(set(part)) == 20
+    browse = await call("browse_category", category="nb", rows=5, offset=8, specs=["RAM"])
+    assert len(browse["results"]) == 5 and all("RAM" in h["specs"] for h in browse["results"])
+
+
+async def test_sold_out_hits_survive_a_price_sort(call):
+    result = await call("search_geizhals", query="gtx 1080 founders edition", sort="p")
+    assert "note" in result and "1080" in result["results"][0]["name"]
 
 
 async def test_german_site_answers_in_euro(call):

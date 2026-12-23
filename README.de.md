@@ -175,22 +175,23 @@ mit. Eine einfache Frage nach Preis oder Bewertung braucht also keinen
 weiteren Aufruf. Treffer ohne aktuelle Angebote bekommen `alltime_price_min` /
 `alltime_price_max` / `alltime_last_date` dazu, damit auch ausgelaufene
 Produkte einen Preis haben, ohne einen Aufruf pro Treffer. Die Facetten nennen
-die zehn größten Kategorien (mit Namen) und Hersteller, um die Suche damit
+die sechs größten Kategorien (mit Namen) und Hersteller, um die Suche damit
 einzugrenzen.
 
 `sort` nimmt `""` (Relevanz), `"p"` (günstigste zuerst) oder `"-p"` (teuerste
 zuerst); eine Sortierung nach Neuheit oder Bewertung gibt es bei Geizhals für
 die Suche nicht. Eine Preissortierung grenzt die Ergebnisse zugleich ein:
 Geizhals kann Produkte ohne Preis nicht nach Preis ordnen, also fallen nicht
-verfügbare Produkte aus `results` und aus `total` heraus.
+verfügbare Produkte aus `results` und aus `total` heraus. Hat kein Treffer
+einen Preis, kommen sie nach Relevanz, mit einem Hinweis in `note`.
 
 </details>
 
 <details>
-<summary><code>get_product(product_id, n_offers=5, offer_sort="price", tests=0)</code>: ein Produkt mit allen Details und den günstigsten Shops</summary>
+<summary><code>get_product(product_id, n_offers=3, offer_sort="price", tests=0)</code>: ein Produkt mit allen Details und den günstigsten Shops</summary>
 
 Alle Details zu einem Produkt: aktueller Bestpreis und Zahl der Angebote, Name,
-Kategorie, Bewertung, Bilder, GTIN, `url`, bisherige Preisspanne und
+Kategorie, Bewertung, Bild, GTIN, `url`, bisherige Preisspanne und
 Zahl der Testberichte samt Durchschnittsnote `test_score` (0 bis 100).
 `offers` listet die günstigsten Shops mit
 Preis, günstigstem Versand, Gesamtpreis, dem Lagertext des Shops, seiner
@@ -238,7 +239,8 @@ statt in jedem Treffer, und die mitgelieferte `price_range` ist die echte der
 Kategorie (die der Suchfacette ist es nicht). `filters` nimmt Wert-IDs aus
 `get_category_filters`: Werte desselben Filters sind Alternativen,
 verschiedene Filter müssen alle zutreffen. Eine unbekannte ID ist ein Fehler,
-weil Geizhals selbst sie stillschweigend ignorieren würde.
+weil Geizhals selbst sie stillschweigend ignorieren würde. `specs` ergänzt
+jeden Treffer um die genannten Eigenschaften, z. B. `["RAM", "Display"]`.
 
 </details>
 
@@ -260,7 +262,8 @@ so liefert.
 Bis zu zehn Produkte nebeneinander vergleichen, inklusive Datenblatt.
 Eigenschaften, die auf ein Produkt nicht zutreffen, fallen weg, statt leer
 dazustehen. Das Datenblatt ist auf Deutsch, weil Geizhals es nur so liefert.
-Ausgelaufene Produkte bringen ihren letzten bekannten Preis mit.
+Ausgelaufene Produkte bringen ihren letzten bekannten Preis mit, IDs, die es
+nicht gibt, stehen in `not_found`.
 
 </details>
 
@@ -274,10 +277,10 @@ Prozent und Betrag der Senkung. Sortierbar nach `percent` (größte Senkung),
 - `min_offer_count`: Eine Senkung bei nur einem oder zwei Shops ist oft ein
   Preisfehler oder ein Abverkauf eines einzelnen Shops; ab 3 fällt das meiste
   davon heraus
-- `category`: ein Kategoriecode (`"gra16_512"`) oder ein Name irgendwo im
-  Kategoriepfad, auf Englisch oder Deutsch (`"Hardware"`, `"Grafikkarten"`)
+- `category`: ein Kategoriecode (`"gra16_512"`) oder ein Kategoriename
+  auf Englisch oder Deutsch (`"Hardware"`, `"Grafikkarten"`), samt allem darunter
 
-Filter und Sortierung laufen über alle aktuellen Senkungen (rund zweitausend),
+Filter und Sortierung laufen über alle aktuellen Senkungen (rund tausend),
 und `limit` (standardmäßig 10, höchstens 50) bestimmt, wie viele Treffer
 zurückkommen. Die Flags `alltime_best` und `top_deal` stehen nur bei den Deals,
 auf die sie zutreffen. `next_offset` holt die nächste Seite; der Feed wird zwei
