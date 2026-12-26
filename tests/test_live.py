@@ -87,8 +87,10 @@ async def test_browse_compare_and_deals(call):
 async def test_pages_from_odd_offsets_line_up(call):
     whole = [h["id"] for h in (await call("search_geizhals", query="rtx 4070", rows=30))["results"]]
     part = [h["id"] for h in (await call("search_geizhals", query="rtx 4070", rows=20, offset=7))["results"]]
-    # Geizhals shuffles equally relevant hits between two calls
-    assert part[:10] == whole[7:17] and len(set(part)) == 20
+    # Geizhals shuffles equally relevant hits between two calls, by a place or
+    # two; test_tools checks the exact offsets offline
+    shifts = [whole.index(hit) - 7 - i for i, hit in enumerate(part[:10]) if hit in whole]
+    assert len(shifts) >= 8 and max(map(abs, shifts)) <= 3 and len(set(part)) == 20
     browse = await call("browse_category", category="nb", rows=5, offset=8, specs=["RAM"])
     assert len(browse["results"]) == 5 and all("RAM" in h["specs"] for h in browse["results"])
 
