@@ -16,8 +16,6 @@ important fields to the AI.
 <p align="center">
   <a href="#highlights">Highlights</a> ·
   <a href="#setup">Setup</a> ·
-  <a href="#add-it-to-claude-and-other-mcp-clients">Add to Claude</a> ·
-  <a href="#run-it-yourself">Run</a> ·
   <a href="#tools">Tools</a> ·
   <a href="#disclaimer">Disclaimer</a> ·
   <a href="#license">License</a>
@@ -31,7 +29,7 @@ important fields to the AI.
   Find a product and get its **best price, the cheapest shops with shipping and stock, full price range, star ratings and test-review count**, aggregated over all Geizhals merchants instead of a single listing.
 
 - **Know when to buy**  
-  Pull the **full price history** and the **current price drops** (Schnäppchen), filtered by category and by how many shops carry them, and set a **Geizhals e-mail price alarm** right from the chat, so a model can answer "is this cheap right now or should I wait".
+  Pull the **full price history** and the **current price drops** (Schnäppchen), filtered by category and by how many shops carry them, and set a **Geizhals e-mail price alarm** right from the chat, so the AI can answer "is this cheap right now or should I wait?".
 
 - **From keyword to category**  
   Search by free text or browse the **complete Geizhals category tree** (2200+ categories shipped with the server) to drill into exactly the right segment, narrow it with **Geizhals' own spec filters** ("at least 32 GB RAM"), then compare a shortlist side by side.
@@ -41,138 +39,138 @@ important fields to the AI.
 
 ## Setup
 
-Pick one of two ways. Neither needs anything running in the background: the
-client starts the server when it needs it.
+### 1. Install uv
 
-**With [uv](https://docs.astral.sh/uv/), no clone.** One command runs the
-current version straight from GitHub:
+[uv](https://docs.astral.sh/uv/getting-started/installation/) downloads and
+runs the server, you need nothing else. Open a new terminal after installing it.
 
-```bash
-uvx --from git+https://github.com/Samxel/geizhals-mcp geizhals-mcp --stdio
+Windows:
+
+```powershell
+winget install --id=astral-sh.uv -e
 ```
 
-**From a clone.** Requires Python 3.10+.
+macOS / Linux:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+### 2. Add the server to your client
+
+The client starts the server by itself when it needs it.
+
+**Claude Code**
+
+```bash
+claude mcp add --scope user geizhals -- uvx --from https://github.com/Samxel/geizhals-mcp/archive/main.zip geizhals-mcp --stdio
+```
+
+**Claude Desktop**
+
+Open **Settings > Developer > Edit Config**, add this, then quit Claude Desktop
+completely and start it again:
+
+```json
+{
+  "mcpServers": {
+    "geizhals": {
+      "command": "uvx",
+      "args": ["--from", "https://github.com/Samxel/geizhals-mcp/archive/main.zip", "geizhals-mcp", "--stdio"]
+    }
+  }
+}
+```
+
+If the file already has `mcpServers`, add only the `geizhals` entry. If `uvx` isn't
+found, put its full path in `command` (`which uvx` on macOS, `where.exe uvx` on
+Windows).
+
+**Codex**
+
+```bash
+codex mcp add geizhals -- uvx --from https://github.com/Samxel/geizhals-mcp/archive/main.zip geizhals-mcp --stdio
+```
+
+**Cursor, VS Code and other clients**
+
+Put the JSON from above in the client's MCP config. In VS Code's
+`.vscode/mcp.json` the top-level key is `servers` instead of `mcpServers`.
+
+### 3. Try it
+
+Ask "What does an RTX 5070 cost right now?". Every tool except
+`create_price_alarm` is read-only, so you can safely set those to always allow.
+
+### Other ways to run it
+
+<details>
+<summary>From a clone</summary>
 
 ```bash
 git clone https://github.com/Samxel/geizhals-mcp
-cd geizhals-mcp
-pip install -r requirements.txt
-python main.py --stdio
 ```
 
-`uv run main.py --stdio` also works without the `pip install`: `main.py`
-declares its own dependencies.
-
-## Add it to Claude (and other MCP clients)
-
-### Claude Code
-
-One command, no config file:
+In step 2, replace everything from `uvx` on with this:
 
 ```bash
-claude mcp add geizhals -- uvx --from git+https://github.com/Samxel/geizhals-mcp geizhals-mcp --stdio
+uv run /path/to/geizhals-mcp/main.py --stdio
 ```
 
-From a clone, point it at `main.py` instead:
+In JSON that is `"command": "uv"` and
+`"args": ["run", "/path/to/geizhals-mcp/main.py", "--stdio"]`. Use forward slashes
+on Windows too.
+
+Without uv you need Python 3.10+: run `pip install -r requirements.txt` in the
+cloned folder and use `python` (`python3` on macOS/Linux) instead of `uv run`.
+
+</details>
+
+<details>
+<summary>Over HTTP, for claude.ai and the mobile apps</summary>
+
+Without `--stdio`, the server listens on `http://127.0.0.1:8000/mcp`:
 
 ```bash
-claude mcp add geizhals -- python /path/to/geizhals-mcp/main.py --stdio
+uv run /path/to/geizhals-mcp/main.py
 ```
 
-Add `--scope user` to have it in every project instead of only the current one.
-`claude mcp list` shows whether the connection came up, `claude mcp remove
-geizhals` takes it out again.
+Host, port and path are at the top of `geizhals/server.py`.
 
-### Claude Desktop
+claude.ai and the mobile apps can't reach your own machine, so they need a
+public HTTPS URL, e.g. through cloudflared. The server only accepts requests
+addressed to localhost, so the tunnel has to rewrite the Host header:
 
-Open **Settings > Developer > Edit Config**, add the `geizhals` entry to
-`claude_desktop_config.json` and restart Claude Desktop:
-
-```json
-{
-  "mcpServers": {
-    "geizhals": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/Samxel/geizhals-mcp", "geizhals-mcp", "--stdio"]
-    }
-  }
-}
+```bash
+cloudflared tunnel --url http://127.0.0.1:8000 --http-host-header 127.0.0.1:8000
 ```
 
-From a clone, use `"command": "python"` and `"args":
-["C:\\path\\to\\geizhals-mcp\\main.py", "--stdio"]` (the full path to
-`main.py`, forward slashes on macOS/Linux).
-
-Custom connectors (**Settings > Connectors**) connect from Anthropic's cloud,
-so they cannot reach a server running only on your own machine. To use the
-tools in claude.ai and the mobile apps, expose the HTTP server (see [Run it
-yourself](#run-it-yourself)) through cloudflared, ngrok or a box with a public
-hostname, and add that HTTPS URL under **Settings > Connectors > Add custom
-connector**. Anyone who finds the URL can use the server too, though, so put
+Add the tunnel's URL with `/mcp` at the end under **Settings > Connectors > Add
+custom connector**. Anyone who has the URL can use the server, so put
 authentication in front of it.
 
-Every tool but `create_price_alarm` is marked read-only, so clients that
-honour that hint won't ask before each call. In Claude Desktop you can also
-open **Settings > Connectors > geizhals** and set the tools' dropdown on the
-right to **Always allow**.
-
-### Cursor, Codex, VS Code and other JSON-config clients
-
-The same entry as for Claude Desktop, in the client's MCP config:
-
-```json
-{
-  "mcpServers": {
-    "geizhals": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/Samxel/geizhals-mcp", "geizhals-mcp", "--stdio"]
-    }
-  }
-}
-```
-
-Clients that connect to a URL instead take `"type": "http"` and `"url":
-"http://127.0.0.1:8000/mcp"`, with the server started as below.
-
-## Run it yourself
-
-Without `--stdio`, the server starts over streamable HTTP and prints where it's
-listening:
-
-```bash
-python main.py
-```
-
-```
-Starting geizhals-mcp server on http://127.0.0.1:8000/mcp
-```
-
-Point your client at that URL, e.g. `claude mcp add --transport http geizhals
-http://127.0.0.1:8000/mcp`. Host, port and path live at the top of
-`geizhals/server.py`. Installed with pip or uv, the `geizhals-mcp` command and
-`python -m geizhals` do the same as `python main.py`.
+</details>
 
 ## Tools
 
-Most tools take three shared parameters: `loc` is the country site, `"at"`
+Several tools take the same parameters: `loc` is the country site, `"at"`
 (default) or `"de"`; `hloc` adds another country's shops and defaults to
 `[loc]`; `lang` (`"en"` or `"de"`) sets the language of category names. Results
 come as compact JSON, and fields without a value are left out. Every product,
 hit and deal carries its `url`, and every shop offer a `url` straight to that
-shop's offer; the server instructions ask the AI to link whatever it names.
+shop's offer; the AI is told to link whatever it names.
 
 <details>
 <summary><code>search_geizhals(query, ...)</code>: search products by keyword, with live prices</summary>
 
-Search products by keyword or EAN, with filters for category and manufacturer, sorting
-and paging (`rows` 5 by default, up to 50). Every hit carries its current
-`best_price`, `avg_price`, `offer_count`, cheapest `shop`,
-`rating_*`, `category_code` and an `available` flag, so a plain
-price-or-rating question needs no follow-up call. Hits with no live offers add
-`alltime_price_min` / `alltime_price_max` / `alltime_last_date`, so even
-discontinued products come with a price, without a call per hit. The facets
-list the six largest categories (with their names) and manufacturers, to narrow
-the search with.
+Search products by keyword or EAN, with filters for category and manufacturer,
+sorting and paging (`rows` 5 by default, up to 50). Every hit carries its
+current `best_price`, `avg_price`, `offer_count`, cheapest `shop`, `rating_*`,
+`category_code` and an `available` flag, so a plain price-or-rating question
+needs no follow-up call. Hits with no live offers add `alltime_price_min` /
+`alltime_price_max` / `alltime_last_date`, so even discontinued products come
+with a price, without a call per hit. The result also names the six largest
+categories and manufacturers, to narrow the search with.
 
 `sort` takes `""` (relevance), `"p"` (cheapest first) or `"-p"` (most expensive first);
 Geizhals has no newest or rating order for a search. A price sort narrows the
@@ -214,9 +212,9 @@ per day or per week instead, and `include_series=False` leaves the series out.
 
 Average rating, totals, per-star counts and the reviews link. Review texts are
 long, so they are only sent on request: `reviews` (up to 20) adds the newest
-ones, shortened, and `max_stars=3` keeps to the critical ones. The instructions
-tell the AI to fetch them when you ask about quality or drawbacks, and
-otherwise to offer them at the end.
+ones, shortened, and `max_stars=3` keeps to the critical ones. The AI is told
+to fetch them when you ask about quality or drawbacks, and otherwise to offer
+them at the end.
 
 </details>
 
@@ -227,13 +225,12 @@ List the products in a category by its code, with price bounds, paging (`rows`
 10 by default, up to 50) and sorting: `"t"` (relevance), `"p"` / `"-p"` (price
 up or down), `"n"` (newest listings) or `"bew"` (best rated). Hits use the same
 field names as `search_geizhals`. The category is named once at the top of the
-result rather than in every hit, and the `price_range` returned alongside is
-the category's real one (the search facet's is not). `filters` takes value ids
-from `get_category_filters`: values of the same filter are alternatives (brand, resolution) unless
-a product can have several of them (HDR formats), then it needs all;
-different filters must all apply. An unknown id is an error, because Geizhals
-itself would silently ignore it. `specs` adds the named specs to every hit,
-e.g. `["RAM", "Display"]`.
+result rather than in every hit, and `price_range` covers the whole category.
+`filters` takes value ids from `get_category_filters`: values of the same
+filter are alternatives (brand, resolution) unless a product can have several
+of them (HDR formats), then it needs all; different filters must all apply. An
+unknown id is an error, because Geizhals itself would silently ignore it.
+`specs` adds the named specs to every hit, e.g. `["RAM", "Display"]`.
 
 </details>
 
@@ -252,7 +249,8 @@ has ("ab" is at least, "bis" at most).
 <details>
 <summary><code>compare_products(product_ids)</code>: compare products side by side, with specs</summary>
 
-Compare up to ten products side by side, specs included. Properties that don't
+Compare up to ten products side by side, specs included. What all of them share
+is listed once in `same_specs`. Properties that don't
 apply to a product are dropped rather than shown as empty, and the specs are in
 German because that is all Geizhals has. Discontinued products carry their
 last known price, and ids that don't exist are listed in `not_found`.
@@ -300,7 +298,7 @@ OVP mit Rechnung") and returns the Geizhals products it could be, each with a
 0–1 `confidence` and its current price. Marketplace listings without a category (mostly prebuilt PCs that name
 the card they contain) score low, so they don't pass for the card itself. When
 the top candidates are too close to separate, or nothing scores convincingly,
-a `note` says so rather than letting a coin-flip look like an answer.
+a `note` says that the match is uncertain.
 
 </details>
 
@@ -323,9 +321,9 @@ once the best price drops to `price_limit`. The alarm runs for `expiry_days`:
 clothing, `sizes` limits it to the sizes `get_product` lists. Calling it again
 for the same address and product updates the alarm. An address's first alarm
 needs a click on Geizhals' confirmation link before it runs, and the alarm is
-cancelled from the link in Geizhals' mails. The instructions tell the AI to
-offer an alarm when a product is well above its low or a sale is close, long
-enough to outlast the sale, and to ask for the address instead of guessing it.
+cancelled from the link in Geizhals' mails. The AI is told to offer an alarm
+when a product is well above its low or a sale is close, long enough to outlast
+the sale, and to ask for the address instead of guessing it.
 
 </details>
 

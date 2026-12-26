@@ -16,8 +16,6 @@ Preisverlauf, Bewertungen und Kategorien. Er nutzt die API der Geizhals-App
 <p align="center">
   <a href="#highlights">Highlights</a> ·
   <a href="#einrichtung">Einrichtung</a> ·
-  <a href="#in-claude-einbinden-und-andere-mcp-clients">In Claude einbinden</a> ·
-  <a href="#selbst-starten">Starten</a> ·
   <a href="#tools">Tools</a> ·
   <a href="#haftungsausschluss">Haftungsausschluss</a> ·
   <a href="#lizenz">Lizenz</a>
@@ -31,7 +29,7 @@ Preisverlauf, Bewertungen und Kategorien. Er nutzt die API der Geizhals-App
   Ein Produkt finden und dazu **Bestpreis, die günstigsten Shops mit Versand und Lagerstand, die ganze Preisspanne, Sternebewertungen und die Zahl der Testberichte** bekommen, zusammengefasst über alle Geizhals-Händler statt nur eines Angebots.
 
 - **Wissen, wann sich der Kauf lohnt**  
-  Den **kompletten Preisverlauf** und die **aktuellen Preissenkungen** (Schnäppchen) abrufen, gefiltert nach Kategorie und danach, wie viele Shops sie führen, und direkt aus dem Chat einen **Geizhals-Preisalarm per E-Mail** setzen. So beantwortet ein Modell „ist das gerade günstig oder soll ich warten“.
+  Den **kompletten Preisverlauf** und die **aktuellen Preissenkungen** (Schnäppchen) abrufen, gefiltert nach Kategorie und danach, wie viele Shops sie führen, und direkt aus dem Chat einen **Geizhals-Preisalarm per E-Mail** setzen. So kann die KI beantworten: „Ist das gerade günstig oder soll ich warten?“
 
 - **Vom Suchbegriff zur Kategorie**  
   Per Freitext suchen oder den **kompletten Geizhals-Kategoriebaum** (über 2200 Kategorien, direkt im Server enthalten) durchgehen, um genau das richtige Segment zu treffen, es mit den **Eigenschaftsfiltern von Geizhals** eingrenzen („mindestens 32 GB RAM“) und dann eine Auswahl nebeneinander vergleichen.
@@ -41,141 +39,144 @@ Preisverlauf, Bewertungen und Kategorien. Er nutzt die API der Geizhals-App
 
 ## Einrichtung
 
-Zwei Wege, einer reicht. Bei keinem muss etwas im Hintergrund laufen: Der
-Client startet den Server, wenn er ihn braucht.
+### 1. uv installieren
 
-**Mit [uv](https://docs.astral.sh/uv/), ohne Klonen.** Ein Befehl startet die
-aktuelle Version direkt von GitHub:
+[uv](https://docs.astral.sh/uv/getting-started/installation/) lädt den Server
+herunter und startet ihn, mehr brauchst du nicht. Öffne nach der Installation
+ein neues Terminal.
 
-```bash
-uvx --from git+https://github.com/Samxel/geizhals-mcp geizhals-mcp --stdio
+Windows:
+
+```powershell
+winget install --id=astral-sh.uv -e
 ```
 
-**Aus einem Klon.** Braucht Python 3.10+.
+macOS / Linux:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+### 2. Server im Client eintragen
+
+Der Client startet den Server selbst, wenn er ihn braucht.
+
+**Claude Code**
+
+```bash
+claude mcp add --scope user geizhals -- uvx --from https://github.com/Samxel/geizhals-mcp/archive/main.zip geizhals-mcp --stdio
+```
+
+**Claude Desktop**
+
+Öffne **Settings > Developer > Edit Config**, füg das ein, beende Claude
+Desktop vollständig und starte es neu:
+
+```json
+{
+  "mcpServers": {
+    "geizhals": {
+      "command": "uvx",
+      "args": ["--from", "https://github.com/Samxel/geizhals-mcp/archive/main.zip", "geizhals-mcp", "--stdio"]
+    }
+  }
+}
+```
+
+Steht `mcpServers` schon in der Datei, ergänz nur den Eintrag `geizhals`. Wird `uvx`
+nicht gefunden, trag bei `command` den vollen Pfad ein (`which uvx` unter
+macOS, `where.exe uvx` unter Windows).
+
+**Codex**
+
+```bash
+codex mcp add geizhals -- uvx --from https://github.com/Samxel/geizhals-mcp/archive/main.zip geizhals-mcp --stdio
+```
+
+**Cursor, VS Code und andere Clients**
+
+Trag das JSON von oben in die MCP-Konfiguration des Clients ein. In der
+`.vscode/mcp.json` von VS Code heißt der oberste Schlüssel `servers` statt
+`mcpServers`.
+
+### 3. Ausprobieren
+
+Frag „Was kostet eine RTX 5070 gerade?“. Alle Tools außer `create_price_alarm`
+lesen nur, du kannst sie also bedenkenlos immer erlauben.
+
+### Andere Startmöglichkeiten
+
+<details>
+<summary>Aus einem Klon</summary>
 
 ```bash
 git clone https://github.com/Samxel/geizhals-mcp
-cd geizhals-mcp
-pip install -r requirements.txt
-python main.py --stdio
 ```
 
-`uv run main.py --stdio` geht auch ohne `pip install`: `main.py` bringt die
-Liste seiner Abhängigkeiten selbst mit.
-
-## In Claude einbinden (und andere MCP-Clients)
-
-### Claude Code
-
-Ein Befehl, keine Konfigurationsdatei:
+Ersetz in Schritt 2 alles ab `uvx` durch:
 
 ```bash
-claude mcp add geizhals -- uvx --from git+https://github.com/Samxel/geizhals-mcp geizhals-mcp --stdio
+uv run /pfad/zu/geizhals-mcp/main.py --stdio
 ```
 
-Aus einem Klon zeigst du stattdessen auf `main.py`:
+Im JSON sind das `"command": "uv"` und
+`"args": ["run", "/pfad/zu/geizhals-mcp/main.py", "--stdio"]`, auch unter Windows
+mit normalen Schrägstrichen.
+
+Ohne uv brauchst du Python 3.10+: Führ `pip install -r requirements.txt` im
+geklonten Ordner aus und nimm `python` (unter macOS/Linux `python3`) statt
+`uv run`.
+
+</details>
+
+<details>
+<summary>Über HTTP, für claude.ai und die Mobil-Apps</summary>
+
+Ohne `--stdio` lauscht der Server auf `http://127.0.0.1:8000/mcp`:
 
 ```bash
-claude mcp add geizhals -- python /pfad/zu/geizhals-mcp/main.py --stdio
+uv run /pfad/zu/geizhals-mcp/main.py
 ```
 
-Mit `--scope user` steht der Server in jedem Projekt zur Verfügung, nicht nur
-im aktuellen. `claude mcp list` zeigt, ob die Verbindung steht, `claude mcp
-remove geizhals` entfernt ihn wieder.
+Host, Port und Pfad stehen oben in `geizhals/server.py`.
 
-### Claude Desktop
-
-Öffne **Settings > Developer > Edit Config**, trag `geizhals` in
-`claude_desktop_config.json` ein und starte Claude Desktop neu:
-
-```json
-{
-  "mcpServers": {
-    "geizhals": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/Samxel/geizhals-mcp", "geizhals-mcp", "--stdio"]
-    }
-  }
-}
-```
-
-Aus einem Klon nimmst du `"command": "python"` und `"args":
-["C:\\pfad\\zu\\geizhals-mcp\\main.py", "--stdio"]` (der volle Pfad zu
-`main.py`, unter macOS/Linux mit normalen Schrägstrichen).
-
-Eigene Connectors (**Settings > Connectors**) verbinden sich aus der Cloud von
-Anthropic und erreichen deshalb keinen Server, der nur auf deinem Rechner
-läuft. Willst du die Tools auch in claude.ai und den Mobil-Apps nutzen, machst
-du den HTTP-Server (siehe [Selbst starten](#selbst-starten)) über cloudflared,
-ngrok oder einen Rechner mit öffentlichem Hostnamen erreichbar und trägst die
-HTTPS-URL unter **Settings > Connectors > Add custom connector** ein. Dann kann
-aber jeder, der die URL kennt, den Server nutzen, also stell eine
-Authentifizierung davor.
-
-Alle Tools außer `create_price_alarm` sind als rein lesend markiert. Clients,
-die das beachten, fragen deshalb nicht vor jedem Aufruf nach. In Claude Desktop
-kannst du außerdem unter **Settings > Connectors > geizhals** das Dropdown
-rechts bei den Tools auf **Always allow** stellen.
-
-### Cursor, Codex, VS Code und andere Clients mit JSON-Konfiguration
-
-Derselbe Eintrag wie bei Claude Desktop, in der MCP-Konfiguration des Clients:
-
-```json
-{
-  "mcpServers": {
-    "geizhals": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/Samxel/geizhals-mcp", "geizhals-mcp", "--stdio"]
-    }
-  }
-}
-```
-
-Clients, die sich stattdessen mit einer URL verbinden, bekommen `"type":
-"http"` und `"url": "http://127.0.0.1:8000/mcp"`, mit dem Server wie unten
-gestartet.
-
-## Selbst starten
-
-Ohne `--stdio` startet der Server über Streamable HTTP und zeigt an, wo er
-lauscht:
+claude.ai und die Mobil-Apps erreichen deinen Rechner nicht direkt, dafür
+brauchst du eine öffentliche HTTPS-URL, z. B. über cloudflared. Der Server
+nimmt nur Anfragen an localhost an, der Tunnel muss also den Host-Header
+umschreiben:
 
 ```bash
-python main.py
+cloudflared tunnel --url http://127.0.0.1:8000 --http-host-header 127.0.0.1:8000
 ```
 
-```
-Starting geizhals-mcp server on http://127.0.0.1:8000/mcp
-```
+Trag die URL des Tunnels mit `/mcp` am Ende unter **Settings > Connectors > Add
+custom connector** ein. Jeder, der die URL kennt, kann den Server nutzen, also
+stell eine Authentifizierung davor.
 
-Diese URL trägst du im Client ein, zum Beispiel mit `claude mcp add
---transport http geizhals http://127.0.0.1:8000/mcp`. Host, Port und Pfad
-stehen oben in `geizhals/server.py`. Mit pip oder uv installiert, machen der
-Befehl `geizhals-mcp` und `python -m geizhals` dasselbe wie `python main.py`.
+</details>
 
 ## Tools
 
-Die meisten Tools haben drei gemeinsame Parameter: `loc` ist die Länderseite,
-`"at"` (Standard) oder `"de"`; `hloc` nennt weitere Shop-Länder, die einbezogen
+Mehrere Tools haben dieselben Parameter: `loc` ist die Länderseite, `"at"`
+(Standard) oder `"de"`; `hloc` nennt weitere Shop-Länder, die einbezogen
 werden, und ist standardmäßig `[loc]`; `lang` (`"en"` oder `"de"`) bestimmt die
 Sprache der Kategorienamen. Ergebnisse kommen als kompaktes JSON, Felder ohne
 Wert fallen weg. Jedes Produkt, jeder Treffer und jeder Deal hat seine `url`,
-jedes Shop-Angebot eine `url` direkt zum Angebot des Shops; die
-Server-Anweisungen bitten die KI, alles zu verlinken, was sie nennt.
+jedes Shop-Angebot eine `url` direkt zum Angebot des Shops; die KI soll alles
+verlinken, was sie nennt.
 
 <details>
 <summary><code>search_geizhals(query, ...)</code>: Produkte per Suchbegriff finden, mit aktuellen Preisen</summary>
 
-Produkte per Suchbegriff oder EAN finden, mit Filtern für Kategorie und Hersteller,
-Sortierung und Blättern (`rows` standardmäßig 5, höchstens 50). Jeder Treffer
-bringt seinen aktuellen `best_price`, `avg_price`, `offer_count`,
+Produkte per Suchbegriff oder EAN finden, mit Filtern für Kategorie und
+Hersteller, Sortierung und Blättern (`rows` standardmäßig 5, höchstens 50).
+Jeder Treffer bringt seinen aktuellen `best_price`, `avg_price`, `offer_count`,
 den günstigsten `shop`, `rating_*`, `category_code` und ein `available`-Flag
-mit. Eine einfache Frage nach Preis oder Bewertung braucht also keinen
-weiteren Aufruf. Treffer ohne aktuelle Angebote bekommen `alltime_price_min` /
+mit. Eine einfache Frage nach Preis oder Bewertung braucht also keinen weiteren
+Aufruf. Treffer ohne aktuelle Angebote bekommen `alltime_price_min` /
 `alltime_price_max` / `alltime_last_date` dazu, damit auch ausgelaufene
-Produkte einen Preis haben, ohne einen Aufruf pro Treffer. Die Facetten nennen
-die sechs größten Kategorien (mit Namen) und Hersteller, um die Suche damit
+Produkte einen Preis haben, ohne einen Aufruf pro Treffer. Das Ergebnis nennt
+außerdem die sechs größten Kategorien und Hersteller, um die Suche
 einzugrenzen.
 
 `sort` nimmt `""` (Relevanz), `"p"` (günstigste zuerst) oder `"-p"` (teuerste
@@ -222,8 +223,8 @@ pro Woche, und `include_series=False` lässt die Reihe weg.
 Durchschnittsbewertung, Gesamtzahl, Anzahl pro Stern und der Link zu den
 Bewertungen. Bewertungstexte sind lang und kommen deshalb nur auf Anfrage:
 `reviews` (höchstens 20) liefert die neuesten gekürzt mit, `max_stars=3` nur
-die kritischen. Die Anweisungen sagen der KI, sie abzurufen, wenn du nach
-Qualität oder Schwächen fragst, und sie sonst am Ende anzubieten.
+die kritischen. Die KI soll sie abrufen, wenn du nach Qualität oder Schwächen
+fragst, und sie sonst am Ende anbieten.
 
 </details>
 
@@ -235,13 +236,13 @@ Blättern (`rows` standardmäßig 10, höchstens 50) und Sortierung: `"t"`
 (Relevanz), `"p"` / `"-p"` (Preis auf- oder absteigend), `"n"` (neueste
 Einträge) oder `"bew"` (beste Bewertung). Die Treffer haben dieselben Felder
 wie bei `search_geizhals`. Die Kategorie wird einmal oben im Ergebnis genannt
-statt in jedem Treffer, und die mitgelieferte `price_range` ist die echte der
-Kategorie (die der Suchfacette ist es nicht). `filters` nimmt Wert-IDs aus
-`get_category_filters`: Werte desselben Filters sind Alternativen (Marke, Auflösung), außer ein
-Produkt kann mehrere haben (HDR-Formate), dann braucht es alle;
-verschiedene Filter müssen alle zutreffen. Eine unbekannte ID ist ein Fehler,
-weil Geizhals selbst sie stillschweigend ignorieren würde. `specs` ergänzt
-jeden Treffer um die genannten Eigenschaften, z. B. `["RAM", "Display"]`.
+statt in jedem Treffer, und `price_range` gilt für die ganze Kategorie.
+`filters` nimmt Wert-IDs aus `get_category_filters`: Werte desselben Filters
+sind Alternativen (Marke, Auflösung), außer ein Produkt kann mehrere haben
+(HDR-Formate), dann braucht es alle; verschiedene Filter müssen alle zutreffen.
+Eine unbekannte ID ist ein Fehler, weil Geizhals selbst sie stillschweigend
+ignorieren würde. `specs` ergänzt jeden Treffer um die genannten Eigenschaften,
+z. B. `["RAM", "Display"]`.
 
 </details>
 
@@ -260,7 +261,8 @@ so liefert.
 <details>
 <summary><code>compare_products(product_ids)</code>: Produkte nebeneinander vergleichen, mit Datenblatt</summary>
 
-Bis zu zehn Produkte nebeneinander vergleichen, inklusive Datenblatt.
+Bis zu zehn Produkte nebeneinander vergleichen, inklusive Datenblatt. Was alle
+gemeinsam haben, steht einmal in `same_specs`.
 Eigenschaften, die auf ein Produkt nicht zutreffen, fallen weg, statt leer
 dazustehen. Das Datenblatt ist auf Deutsch, weil Geizhals es nur so liefert.
 Ausgelaufene Produkte bringen ihren letzten bekannten Preis mit, IDs, die es
@@ -308,11 +310,10 @@ zurückgegeben. Bis zu 300 Suchtreffer fließen ein.
 Nimmt den Titel einer Gebrauchtanzeige („Gigabyte RTX 5070 Windforce OC 12GB
 NEU OVP mit Rechnung“) und gibt die Geizhals-Produkte zurück, die gemeint sein
 könnten, jeweils mit einer `confidence` zwischen 0 und 1 und dem aktuellen
-Preis. Marktplatz-Einträge ohne Kategorie (meist Komplett-PCs, die die
-verbaute Karte nennen) bekommen einen niedrigen Wert, damit sie nicht als die
-Karte selbst durchgehen. Liegen die besten Kandidaten zu nah beieinander oder
-überzeugt keiner, sagt eine `note` das, statt einen Münzwurf wie eine Antwort
-aussehen zu lassen.
+Preis. Marktplatz-Einträge ohne Kategorie (meist Komplett-PCs, die die verbaute
+Karte nennen) bekommen einen niedrigen Wert, damit sie nicht als die Karte
+selbst durchgehen. Liegen die besten Kandidaten zu nah beieinander oder
+überzeugt keiner, weist eine `note` darauf hin, dass der Treffer unsicher ist.
 
 </details>
 
@@ -329,17 +330,17 @@ zurück. Der ganze Baum liegt dem Server in `geizhals/data/categories.json` bei.
 <details>
 <summary><code>create_price_alarm(product_id, email, price_limit, expiry_days=61)</code>: eine E-Mail bekommen, wenn ein Produkt billiger wird</summary>
 
-Setzt einen Geizhals-Preisalarm, ganz ohne Konto: Geizhals schickt eine
-E-Mail, sobald der Bestpreis auf `price_limit` fällt. Der Alarm läuft
-`expiry_days` lang: 7, 14, 21, 28, 61 (Standard) oder 183 Tage, andere Werte
-nimmt Geizhals nicht an. Bei Kleidung beschränkt `sizes` ihn auf die Größen,
-die `get_product` listet. Ein erneuter Aufruf für dieselbe Adresse und
-dasselbe Produkt aktualisiert den Alarm. Der erste Alarm einer Adresse läuft
-erst, nachdem der Bestätigungslink von Geizhals angeklickt wurde, abbestellt
-wird er über den Link in den Mails von Geizhals. Die Anweisungen sagen der KI,
-einen Alarm anzubieten, wenn ein Produkt deutlich über seinem Tiefstpreis
-liegt oder ein Sale bevorsteht, mit einer Laufzeit, die den Sale überdauert,
-und nach der Adresse zu fragen, statt sie zu raten.
+Setzt einen Geizhals-Preisalarm, ganz ohne Konto: Geizhals schickt eine E-Mail,
+sobald der Bestpreis auf `price_limit` fällt. Der Alarm läuft `expiry_days`
+lang: 7, 14, 21, 28, 61 (Standard) oder 183 Tage, andere Werte nimmt Geizhals
+nicht an. Bei Kleidung beschränkt `sizes` ihn auf die Größen, die `get_product`
+listet. Ein erneuter Aufruf für dieselbe Adresse und dasselbe Produkt
+aktualisiert den Alarm. Der erste Alarm einer Adresse läuft erst, nachdem der
+Bestätigungslink von Geizhals angeklickt wurde, abbestellt wird er über den
+Link in den Mails von Geizhals. Die KI soll einen Alarm anbieten, wenn ein
+Produkt deutlich über seinem Tiefstpreis liegt oder ein Sale bevorsteht, mit
+einer Laufzeit, die den Sale überdauert, und nach der Adresse fragen, statt sie
+zu raten.
 
 </details>
 
